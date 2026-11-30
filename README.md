@@ -312,6 +312,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--team <name>` | Sync every channel of one Team without the picker, by its name or its id |
 | `--notebook <name>` | Sync one OneNote notebook without the picker, by its name or its id |
 | `--lists <site>` | Sync the lists of one SharePoint site without the picker, by its name, its id or its address |
+| `--lists all` | Sync the lists of every SharePoint site without the picker. Loop workspaces and your OneDrive are not included (see What a SharePoint lists sync writes) |
 | `--plan <title>` | Sync one Planner plan without the picker, by its title among the plans listed or by its id |
 | `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. decant keeps the chat for `update` (see What a Teams chats sync writes) |
 | `--sites all` | Sync every SharePoint site with all its libraries, without the picker. Loop workspaces and your OneDrive are not included |
@@ -1146,6 +1147,12 @@ site's libraries, which are the drive sync's business: a document library is a l
 eyes and is passed over here, as are the hidden lists SharePoint keeps for itself. What is taken
 is the kind a person makes and fills in (a custom list, a task or issue tracker, a calendar of
 events, contacts, links, announcements, a survey).
+
+`--lists all` takes the lists of each SharePoint site that you can read: the same sites as
+`--sites all`, with no Loop workspace and no OneDrive. If the lists of one site fail, decant shows
+the site, counts it as failed in the report, and continues with the next site. A sign-in that is
+not valid stops the run. Each site gets its own state, so `update` syncs the lists of each site
+again. A site that you get access to later is not added: run `--lists all` again to add it.
 
 The columns are the ones a person sees on the list: the title, and whatever is neither hidden nor
 read-only, so SharePoint's own bookkeeping (a colour tag, a compliance id, who edited last) stays
