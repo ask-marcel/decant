@@ -3,7 +3,7 @@ import { linkSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } 
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBunFiles } from './files-bun.ts';
+import { createBunFiles, removeFolderAt } from './files-bun.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'contoso-kb-'));
 mkdirSync(join(root, 'Espace Contoso'));
@@ -239,5 +239,17 @@ describe('reading the knowledge base from disk', () => {
     const written = await createBunFiles('win32').writeText(join(root, 'Espace Contoso', 'state.json', 'nested.md'), 'body');
 
     expect(written.ok === false && written.error.message).not.toContain('Windows accepts');
+  });
+});
+
+describe('deleting a folder of the knowledge base', () => {
+  it('removing a folder takes its files with it, and a folder that is not there is no error', async () => {
+    const folder = join(root, '_runs', '2026-11-01T09-00-00.000Z');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'changes.jsonl'), '{}\n');
+
+    expect(await removeFolderAt(folder)).toEqual({ ok: true, value: undefined });
+    expect(readdirSync(join(root, '_runs'))).toStrictEqual([]);
+    expect(await removeFolderAt(folder)).toEqual({ ok: true, value: undefined });
   });
 });

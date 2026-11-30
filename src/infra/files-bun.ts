@@ -1,13 +1,14 @@
 // Bun has no primitive for directories: `Bun.file(dir).exists()` answers "is a file", and there is
-// no rename. `node:fs/promises` takes those calls and the removal of a folder a move left empty, the
-// boundary carve-out in rule 20. Every file read, write and removal below stays on the Bun file API.
-import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
+// no rename. `node:fs/promises` takes those calls, the removal of a folder a move left empty, and the
+// removal of a run folder past its days kept: the boundary carve-out in rule 20. Every file read,
+// write and removal below stays on the Bun file API.
+import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { WINDOWS_PATH_LIMIT } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
-import type { Files, FilesError } from '../use-cases/ports/files.ts';
+import type { Files, FilesError, RemoveFolder } from '../use-cases/ports/files.ts';
 
 // Windows answers a path that is too long with `ENOENT: no such file or directory`, which sends the
 // reader looking for a folder that was never missing, so the length is said beside it. The length is
@@ -132,6 +133,16 @@ const moveTo = async (io: Renaming, from: string, to: string, platform: string):
   }
   await removeEmptied(from, to);
   return ok(undefined);
+};
+
+// A folder and all it holds. `force` makes a folder that is not there no error.
+export const removeFolderAt: RemoveFolder = async (path) => {
+  try {
+    await rm(path, { recursive: true, force: true });
+    return ok(undefined);
+  } catch (error) {
+    return err({ kind: 'write-failed', path, message: formatError(error) });
+  }
 };
 
 // The platform is the one a failed write is explained for; a test names it, a run takes this one's.

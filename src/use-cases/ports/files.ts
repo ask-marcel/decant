@@ -15,3 +15,7 @@ export type Files = {
   readonly move: (from: string, to: string) => Promise<Result<void, FilesError>>;
   readonly exists: (path: string) => Promise<Result<boolean, FilesError>>;
 };
+
+// Deletes a folder and all it holds. A folder that is not there is no error. Kept out of `Files`, so
+// only a use case that deletes on purpose gets it.
+export type RemoveFolder = (path: string) => Promise<Result<void, FilesError>>;
