@@ -129,6 +129,26 @@ and an update with no `--max-age`. A stopped update and a dry run do not write i
 `kb/.last-update.json` is missing, cannot be read, or gives a time after the time of the machine,
 the update runs.
 
+A named run (for example `decant --mailbox`) that gets to the end writes its start time in the
+field `last_run` of `kb/.last-update.json`, and keeps the field `at` of the last update. `--max-age`
+reads only `at`. Thus a named run does not make a later update skip the other sources.
+
+### What changed in each run
+
+Each run that changes one item or more writes `kb/_runs/<stamp>/changes.jsonl`: one JSON line for
+each item that the run added, changed, moved or removed. `<stamp>` is the start time of the run in
+UTC with each `:` changed to `-`, for example `2026-11-17T09-00-02.123Z`, so the folders sort by
+time. After the file, decant prints its path on stdout on a line of its own:
+
+```text
+changes: /data/kb/_runs/2026-11-17T09-00-02.123Z/changes.jsonl
+```
+
+A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
+folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
+number. Today only the mailbox gives rows. The fields, their values and the rule of the stamp are
+in [docs/change-file.md](docs/change-file.md).
+
 ### Get one file or one mail conversation
 
 `decant get` gets one item, not a full source. It takes one value:
@@ -278,6 +298,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--plans all` | Sync every Planner plan without the picker |
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
+| `--keep-runs <days>` | Keep the change files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see How far back) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
 | `--dry-run` | Report what would be done and write nothing |
@@ -294,7 +315,10 @@ You can give many source flags in one command. decant syncs all the sources that
 ```
 kb/
   .decant.json                      how far back the runs reach (a day, or all), and the time zone
-  .last-update.json                 the start time of the last update that got to the end
+  .last-update.json                 the start time of the last update that got to the end (`at`),
+                                    and of the last run of any kind (`last_run`)
+  _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed
+                                    in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
   Picked/...                        the items that `decant get` fetched one at a time (see Get one
@@ -1592,7 +1616,8 @@ Move that file to `_archive/` yourself, or remove the entry from the list.
 A run that finds nothing new at the source changes no file in `kb/`, with two exceptions. The first
 is the `.sync-cursor.json` beside each `.sync-state.json`. That file holds the time of the last run
 and the delta cursors, which change on each run. The second is `kb/.last-update.json`, which each
-`update` that gets to the end writes (see Run). If the cursor file is lost or does not agree with the
+`update` and each named run that gets to the end writes (see Run). Such a run writes no file in
+`kb/_runs/`, but it can delete the `_runs/` folders older than `--keep-runs`. If the cursor file is lost or does not agree with the
 state, the next run reads the source whole one time. For a library, decant then also moves to
 `_archive/` each recorded document that is not in the new list.
 
