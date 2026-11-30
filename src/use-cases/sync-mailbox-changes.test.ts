@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'bun:test';
+import type { Change } from '../domain/change-row.ts';
+import type { MailFolder } from '../domain/mail-folder.ts';
+import type { MailMessage } from '../domain/mail-message.ts';
+import { emptyMailboxState, serializeMailboxState, withConversation, withRetry, withThread } from '../domain/mail-state.ts';
+import type { MailboxState, ThreadRecord } from '../domain/mail-state.ts';
+import type { MessageRecord } from '../domain/message-record.ts';
+import { err, ok } from '../domain/result.ts';
+import { createClockFake } from '../test-helpers/clock-fake.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
+import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
+import { createProgressFake } from '../test-helpers/progress-fake.ts';
+import type { RenderThreadInput, RenderThreadOutcome } from './render-thread.ts';
+import { createSyncMailbox } from './sync-mailbox.ts';
+
+const STATE_PATH = 'kb/Mailbox/.sync-state.json';
+const NOTE = 'threads/2026-05-12-thread-1/contrat-contoso.md';
+
+const inbox: MailFolder = { id: 'AAMk-inbox', name: 'Inbox', childCount: 0, itemCount: 5 };
+const archive: MailFolder = { id: 'AAMk-archive', name: 'Archive', childCount: 0, itemCount: 5 };
+
+const message = (over: Partial<MailMessage> = {}): MailMessage => ({
+  id: 'm1',
+  conversationId: 'conv-1',
+  subject: 'Contrat Contoso',
+  received: '2026-05-12T09:31:00Z',
+  hasAttachments: false,
+  from: { name: 'Jane Doe', address: 'jane@example.com' },
+  to: [],
+  isDeleted: false,
+  folderId: 'AAMk-inbox',
+  flag: 'notFlagged',
+  importance: 'normal',
+  categories: [],
+  ...over,
+});
+
+const recorded = (over: Partial<MessageRecord> = {}): MessageRecord => ({
+  id: 'm1',
+  received: '2026-05-12T09:31:00Z',
+  subject: 'Contrat Contoso',
+  from: { name: 'Jane Doe', address: 'jane@example.com' },
+  to: [],
+  cc: [],
+  folderId: 'AAMk-inbox',
+  flag: 'notFlagged',
+  importance: 'normal',
+  categories: [],
+  folder: 'Inbox',
+  draft: false,
+  internetMessageId: '',
+  preview: '',
+  attachments: [],
+  linked: [],
+  ...over,
+});
+
+const record = (messages: ReadonlyArray<MessageRecord>): ThreadRecord => ({
+  folder: '2026-05-12-thread-1',
+  conversationIds: ['conv-1'],
+  file: NOTE,
+  messageIds: messages.map((held) => held.id),
+  lastMessage: messages.at(-1)?.received ?? '',
+  attachments: [],
+  inlineImages: [],
+  subject: 'Contrat Contoso',
+  messages,
+});
+
+const filed = (messages: ReadonlyArray<MessageRecord>): MailboxState =>
+  withThread(withConversation(emptyMailboxState(), 'conv-1', { threadId: 'thread-1', root: '<root@example.com>' }), 'thread-1', record(messages));
+
+const writes = (messages: ReadonlyArray<MessageRecord>): RenderThreadOutcome => ({
+  kind: 'rendered',
+  thread: { record: record(messages), linked: {}, attachments: {}, filesSkipped: [], filesFailed: [] },
+});
+
+type Seeds = {
+  readonly state?: MailboxState;
+  readonly reader: MailReaderSeed;
+  readonly outcome?: RenderThreadOutcome;
+  readonly fails?: boolean;
+  readonly dryRun?: boolean;
+  readonly texts?: Readonly<Record<string, string>>;
+};
+
+const changesOf = async (seeds: Seeds): Promise<{ readonly changes: ReadonlyArray<Change> | undefined; readonly inputs: ReadonlyArray<RenderThreadInput> }> => {
+  const inputs: RenderThreadInput[] = [];
+  const state: Readonly<Record<string, string>> = seeds.state === undefined ? {} : { [STATE_PATH]: serializeMailboxState(seeds.state) };
+  const syncMailbox = createSyncMailbox({
+    reader: createMailReaderFake(seeds.reader),
+    files: createFilesFake({ texts: { ...state, ...seeds.texts } }),
+    logger: createLoggerFake(),
+    progress: createProgressFake(),
+    clock: createClockFake('2026-11-17T09:00:02.123Z'),
+    kbRoot: 'kb',
+    timezone: 'UTC',
+    renderThread: async (input) => {
+      inputs.push(input);
+      if (seeds.fails === true) return err({ kind: 'permanent' as const, message: 'thread refused' });
+      return ok(seeds.outcome ?? writes([recorded()]));
+    },
+  });
+  const result = await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: seeds.dryRun ?? false });
+  return { changes: result.ok ? result.value.changes : undefined, inputs };
+};
+
+const swept = (messages: ReadonlyArray<MailMessage>, folders: ReadonlyArray<MailFolder> = [inbox]): MailReaderSeed => ({
+  folders,
+  pages: [{ messages, skipped: 0, deltaLink: 'c1' }],
+  own: ['Me@Example.com'],
+});
+
+const fromMe = { name: 'Me', address: 'me@example.com' };
+
+describe('the rows the mailbox gives for the change file', () => {
+  it('a new thread with a mail from a colleague is added, with each of its mails new, by another person, at the time the newest arrived', async () => {
+    const { changes, inputs } = await changesOf({ reader: swept([message()]) });
+    const key = inputs[0]?.threadId ?? '';
+    expect(changes).toEqual([
+      {
+        sourceKind: 'mailbox',
+        source: 'Mailbox',
+        key,
+        kind: 'added',
+        what: ['new_message'],
+        who: 'other',
+        when: '2026-05-12T09:31:00Z',
+        path: `Mailbox/${NOTE}`,
+        threadId: key,
+        newMessageIds: ['m1'],
+        removedMessageIds: [],
+        folder: 'Inbox',
+        previousFolder: null,
+      },
+    ]);
+  });
+
+  it('your reply in a known thread updates it as a new mail by you, whatever the case of your address', async () => {
+    const reply = { id: 'm2', received: '2026-05-13T10:00:00Z', from: fromMe };
+    const { changes } = await changesOf({
+      state: filed([recorded()]),
+      reader: swept([message(), message(reply)]),
+      outcome: writes([recorded(), recorded(reply)]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'updated', what: ['new_message'], who: 'me', when: '2026-05-13T10:00:00Z', newMessageIds: ['m2'] })]);
+  });
+
+  it('your reply and a reply of a colleague in the same run update the thread as changed by another person', async () => {
+    const mine = { id: 'm2', received: '2026-05-13T10:00:00Z', from: fromMe };
+    const theirs = { id: 'm3', received: '2026-05-13T11:00:00Z' };
+    const { changes } = await changesOf({
+      state: filed([recorded()]),
+      reader: swept([message(), message(mine), message(theirs)]),
+      outcome: writes([recorded(), recorded(mine), recorded(theirs)]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ who: 'other', when: '2026-05-13T11:00:00Z', newMessageIds: ['m2', 'm3'] })]);
+  });
+
+  // Graph gives a mail a new id when it moves to another folder; its Message-ID stays.
+  it('a mail moved from Inbox to Archive moves the thread, with no mail new and none removed, by nobody known, at no known time', async () => {
+    const before = recorded({ internetMessageId: '<contrat@example.com>' });
+    const after = recorded({ id: 'm1-archived', folderId: 'AAMk-archive', folder: 'Archive', internetMessageId: '<contrat@example.com>' });
+    const { changes } = await changesOf({
+      state: filed([before]),
+      reader: swept(
+        [message({ id: 'm1', isDeleted: true }), message({ id: 'm1-archived', folderId: 'AAMk-archive', internetMessageId: '<contrat@example.com>' })],
+        [inbox, archive]
+      ),
+      outcome: writes([after]),
+    });
+    expect(changes).toEqual([
+      {
+        sourceKind: 'mailbox',
+        source: 'Mailbox',
+        key: 'thread-1',
+        kind: 'moved',
+        what: ['folder'],
+        who: 'unknown',
+        path: `Mailbox/${NOTE}`,
+        threadId: 'thread-1',
+        newMessageIds: [],
+        removedMessageIds: [],
+        folder: 'Archive',
+        previousFolder: 'Inbox',
+      },
+    ]);
+  });
+
+  it('a mail deleted from a thread that keeps another updates the thread with the id of the mail gone', async () => {
+    const second = { id: 'm2', received: '2026-05-13T10:00:00Z' };
+    const { changes } = await changesOf({
+      state: filed([recorded(), recorded(second)]),
+      reader: swept([message({ id: 'm2', isDeleted: true })]),
+      outcome: writes([recorded()]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ kind: 'updated', what: ['removed_message'], who: 'unknown', newMessageIds: [], removedMessageIds: ['m2'] })]);
+    expect(changes?.[0]?.when).toBeUndefined();
+  });
+
+  it('a flag, a category and an importance put on a mail update the thread, by nobody known', async () => {
+    const marks = { flag: 'flagged', categories: ['Blue category'], importance: 'high' };
+    const { changes } = await changesOf({ state: filed([recorded()]), reader: swept([message(marks)]), outcome: writes([recorded(marks)]) });
+    expect(changes).toEqual([expect.objectContaining({ kind: 'updated', what: ['flag', 'category', 'importance'], who: 'unknown', newMessageIds: [], removedMessageIds: [] })]);
+  });
+
+  it('a thread whose last mail is gone is removed, with the note it had and where the note went under the archive', async () => {
+    const { changes } = await changesOf({
+      state: filed([recorded()]),
+      reader: swept([message({ isDeleted: true })]),
+      outcome: { kind: 'empty' },
+      texts: { [`kb/Mailbox/${NOTE}`]: '# Contrat Contoso\n' },
+    });
+    expect(changes).toEqual([
+      {
+        sourceKind: 'mailbox',
+        source: 'Mailbox',
+        key: 'thread-1',
+        kind: 'removed',
+        what: ['removed_message'],
+        who: 'unknown',
+        path: `Mailbox/${NOTE}`,
+        archivePath: `_archive/2026-11-17/Mailbox/${NOTE}`,
+        threadId: 'thread-1',
+        newMessageIds: [],
+        removedMessageIds: ['m1'],
+        folder: 'Inbox',
+        previousFolder: null,
+      },
+    ]);
+  });
+
+  it('a thread that could not be written gives no row, and a dry run gives none', async () => {
+    expect((await changesOf({ reader: swept([message()]), fails: true })).changes).toStrictEqual([]);
+    expect((await changesOf({ reader: swept([message()]), dryRun: true })).changes).toBeUndefined();
+  });
+
+  it('a thread written again with nothing changed in its mails gives no row', async () => {
+    const owed = withRetry(filed([recorded()]), 'thread-1', { attempts: 1, reason: 'a file was throttled' });
+    const { changes, inputs } = await changesOf({ state: owed, reader: swept([]), outcome: writes([recorded()]) });
+    expect(inputs).toHaveLength(1);
+    expect(changes).toStrictEqual([]);
+  });
+});

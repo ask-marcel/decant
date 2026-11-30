@@ -65,6 +65,8 @@ import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
+import type { Change } from '../domain/change-row.ts';
+import { threadChange, threadRemoved } from '../domain/mail-changes.ts';
 
 export const MAIL_STATE_FILE = '.sync-state.json';
 
@@ -102,6 +104,8 @@ const EMPTY: RunSummary = { converted: 0, moved: 0, archived: 0, skipped: 0, fai
 const NO_NOTES: RunNotes = { skipped: [], failed: [], givenUp: [], archived: [] };
 
 const mailboxRoot = (kbRoot: string): string => `${kbRoot}/Mailbox`;
+
+const relativeTo = (kbRoot: string, path: string): string => (path.startsWith(`${kbRoot}/`) ? path.slice(kbRoot.length + 1) : path);
 
 // Written from the state the run folded, not from what it happened to render. An ordinary run
 // touches three conversations out of thousands, so an index built from those would say the mailbox
@@ -495,7 +499,13 @@ const threadsToRender = (state: MailboxState, dirty: ReadonlyArray<Conversation>
   return [...new Set(threadIds)];
 };
 
-type Rendered = { readonly apply: (state: MailboxState) => MailboxState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Rendered = {
+  readonly apply: (state: MailboxState) => MailboxState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  // The row of the change file for this thread, absent when the write changed none of its mails.
+  readonly change?: Change;
+};
 
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
 // so a whole window's results fold onto the state in order, after the parallel renders.
@@ -531,7 +541,9 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   if (rendered.value.kind === 'empty') return emptied(deps, state, threadId);
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
-  return writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) => owing(state, threadId, thread));
+  const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) => owing(state, threadId, thread));
+  const change = threadChange(threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses);
+  return change === undefined ? done : { ...done, change };
 };
 
 // A thread whose messages are all gone. One written before goes under the archive whole and leaves
@@ -545,7 +557,8 @@ const emptied = async (deps: SyncMailboxDeps, state: MailboxState, threadId: str
     const gone = withoutThread(carried, threadId);
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
   };
-  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] } };
+  const change = threadRemoved(threadId, known, aside.to === undefined ? undefined : relativeTo(deps.kbRoot, aside.to));
+  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] }, change };
 };
 
 // A thread whose note would not move keeps its record and is tried again on the next run, three times
@@ -656,6 +669,7 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
   let current = state;
   let summary = EMPTY;
   let notes: RunNotes = NO_NOTES;
+  const changes: Change[] = [];
   let unsaved: Result<never, StepError> | undefined;
   const onDisk = await threadFoldersOn(deps.files, mailboxRoot(deps.kbRoot));
   deps.progress.start(current.pending.length, MAILBOX_NAME);
@@ -681,6 +695,7 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
       current = advanced;
       summary = tallied(summary, [done]);
       notes = noted(notes, [done]);
+      if (done.change !== undefined) changes.push(done.change);
       return true;
     }
   );
@@ -692,5 +707,5 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary, notes: withAbandoned });
+  return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary, notes: withAbandoned, changes });
 };
