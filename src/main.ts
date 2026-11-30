@@ -72,6 +72,7 @@ const run = async (): Promise<number> => {
     every: options.value.every,
     since: options.value.since,
     maxAgeMinutes: options.value.maxAgeMinutes,
+    keepRunsDays: options.value.keepRunsDays,
     refresh: options.value.refresh,
   });
   if (!summaries.ok) printLine(`failed at ${summaries.error.step}: ${summaries.error.message}`);

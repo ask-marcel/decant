@@ -37,7 +37,7 @@ import type { ChannelSummary, TeamReader, TeamSummary } from '../use-cases/ports
 import { createMailReaderFromCall } from '../infra/mail-reader-marcel.ts';
 import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
-import { createBunFiles } from '../infra/files-bun.ts';
+import { createBunFiles, removeFolderAt } from '../infra/files-bun.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createBunShell, createFileOcrCache, createNoOcr, createRapidOcr } from '../infra/ocr-rapid.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
@@ -56,6 +56,7 @@ import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
+import { createWriteChangeFile } from '../use-cases/write-change-file.ts';
 import { createGetFile } from '../use-cases/get-file.ts';
 import { PICKED_MAILBOX, createGetMail } from '../use-cases/get-mail.ts';
 import { createGetOne } from '../use-cases/get-one.ts';
@@ -413,6 +414,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     const lacking = await ocrLacking(ocr);
     return lacking === undefined ? fetchOne(input) : err(lacking);
   };
-  const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot });
+  const writeChangeFile = createWriteChangeFile({ files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
+  const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot, writeChangeFile });
   return { logger, runSync, getOne };
 };

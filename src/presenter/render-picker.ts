@@ -90,6 +90,9 @@ export const renderSinceRefused = (answer: string): string => `Not a day: ${answ
 export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): string =>
   `The last update started ${minutesAgo} min ago, within --max-age ${maxAgeMinutes}: nothing to do.`;
 
+// A fixed start, so a caller finds the line among the summaries that also go to stdout.
+export const renderChangeFile = (path: string): string => `changes: ${path}`;
+
 const OCR_PACKAGES = 'rapidocr onnxruntime';
 const WITHOUT_OCR = 'Start decant again. To run with no OCR, remove --ocr.';
 

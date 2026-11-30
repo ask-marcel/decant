@@ -2,13 +2,16 @@ import { describe, expect, it } from 'bun:test';
 import { pickerView } from '../composition/picker-view.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import type { Change } from '../domain/change-row.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import type { RunFailure, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import { createUpdateWhenStale } from './update-when-stale.ts';
+import { createWriteChangeFile } from './write-change-file.ts';
 import type { UpdateInput } from './update-when-stale.ts';
 
 const RECORD = 'kb/.last-update.json';
@@ -27,11 +30,25 @@ type Updated = {
   readonly ran: ReadonlyArray<RunSyncInput>;
   readonly kept: string | undefined;
   readonly shown: ReadonlyArray<string>;
+  readonly changes: string | undefined;
+  readonly removed: ReadonlyArray<string>;
+  readonly logged: LoggerFake['calls'];
 };
 
-const update = async (input: UpdateInput, seed: { lastAt?: string; outcome?: Result<ReadonlyArray<SourceRun>, RunFailure> } = {}): Promise<Updated> => {
-  const files = createFilesFake({ texts: seed.lastAt === undefined ? {} : { [RECORD]: `{"at":"${seed.lastAt}"}` } });
+const CHANGES = 'kb/_runs/2026-11-12T07-00-00.000Z/changes.jsonl';
+
+const update = async (
+  input: UpdateInput,
+  seed: { lastAt?: string; outcome?: Result<ReadonlyArray<SourceRun>, RunFailure>; folders?: ReadonlyArray<string>; failRecordWrite?: boolean } = {}
+): Promise<Updated> => {
+  const files = createFilesFake({
+    texts: seed.lastAt === undefined ? {} : { [RECORD]: `{"at":"${seed.lastAt}"}` },
+    directories: { 'kb/_runs': seed.folders ?? [] },
+    ...(seed.failRecordWrite === true ? { failWritesMatching: '.last-update.json' } : {}),
+  });
   const prompt = createPromptFake();
+  const logger = createLoggerFake();
+  const removed: string[] = [];
   const ran: RunSyncInput[] = [];
   const updateWhenStale = createUpdateWhenStale({
     runSync: async (given) => {
@@ -40,13 +57,22 @@ const update = async (input: UpdateInput, seed: { lastAt?: string; outcome?: Res
     },
     files,
     clock: createClockFake(NOW),
-    logger: createLoggerFake(),
+    logger,
     prompt,
     view: pickerView,
     kbRoot: 'kb',
+    writeChangeFile: createWriteChangeFile({
+      files,
+      removeFolder: async (path) => {
+        removed.push(path);
+        return ok(undefined);
+      },
+      logger: createLoggerFake(),
+      kbRoot: 'kb',
+    }),
   });
   const outcome = await updateWhenStale(input);
-  return { outcome, ran, kept: files.written.get(RECORD), shown: prompt.shown };
+  return { outcome, ran, kept: files.written.get(RECORD), shown: prompt.shown, changes: files.written.get(CHANGES), removed, logged: logger.calls };
 };
 
 describe('skipping an update that ran a short time ago', () => {
@@ -94,8 +120,80 @@ describe('skipping an update that ran a short time ago', () => {
     expect(kept).toBeUndefined();
   });
 
-  it('a dry run keeps nothing, and a sync from the picker keeps nothing', async () => {
+  it('a dry run keeps nothing', async () => {
     expect((await update({ ...UPDATE, dryRun: true })).kept).toBeUndefined();
-    expect((await update({ ...UPDATE, command: 'sync' })).kept).toBeUndefined();
+  });
+
+  it('an update keeps its start time both as the last full update and as the last run', async () => {
+    const { kept } = await update(UPDATE, { lastAt: '2026-11-12T06:00:00.000Z' });
+    expect(JSON.parse(kept ?? '{}')).toEqual({ at: NOW, last_run: NOW });
+  });
+
+  // A named run syncs a part of the sources, so a later update with --max-age must not take it for a full one.
+  it('a named run that finished keeps the time of the last full update and writes its own start as the last run', async () => {
+    const { kept } = await update({ ...UPDATE, command: 'sync', mailbox: true }, { lastAt: '2026-11-12T06:00:00.000Z' });
+    expect(JSON.parse(kept ?? '{}')).toEqual({ at: '2026-11-12T06:00:00.000Z', last_run: NOW });
+  });
+
+  it('a sync that quit at the picker, with no source run, keeps nothing', async () => {
+    expect((await update({ ...UPDATE, command: 'sync' }, { outcome: ok([]) })).kept).toBeUndefined();
+  });
+});
+
+const newThread: Change = { sourceKind: 'mailbox', source: 'Mailbox', key: 'a3f9c1e0d2', kind: 'added', what: ['new_message'], who: 'other' };
+
+describe('the change file of a run', () => {
+  it('an update that changed something writes its rows and shows the path of the file as its last line', async () => {
+    const { changes, shown } = await update(UPDATE, { outcome: ok([{ ...run(0), changes: [newThread] }]) });
+    expect(changes).toContain('"key":"a3f9c1e0d2"');
+    expect(shown.at(-1)).toBe(`changes: ${CHANGES}`);
+  });
+
+  it('an update that stopped after the mailbox still writes the rows of the mailbox and shows the line', async () => {
+    const stopped = err({ step: 'listFolders', cause: 'auth', message: 'sign in again', ran: [{ ...run(0), changes: [newThread] }] });
+    const { changes, shown, kept } = await update(UPDATE, { outcome: stopped });
+    expect(changes).toContain('"key":"a3f9c1e0d2"');
+    expect(shown).toEqual([`changes: ${CHANGES}`]);
+    expect(kept).toBeUndefined();
+  });
+
+  it('an update that --max-age skips writes no change file', async () => {
+    const { changes } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T06:48:00.000Z', outcome: ok([{ ...run(0), changes: [newThread] }]) });
+    expect(changes).toBeUndefined();
+  });
+});
+
+describe('what an update leaves when there is little to do', () => {
+  it('an update that changed nothing shows no line of a change file', async () => {
+    const { changes, shown } = await update(UPDATE);
+    expect(changes).toBeUndefined();
+    expect(shown).toStrictEqual([]);
+  });
+
+  it('an update with no source to sync still keeps its time', async () => {
+    const { kept } = await update(UPDATE, { outcome: ok([]) });
+    expect(kept).toContain(`"at": "${NOW}"`);
+  });
+
+  it('without --keep-runs, the run folders of 7 days or less stay, and the older ones go', async () => {
+    const { removed } = await update(UPDATE, { folders: ['2026-11-05T07-00-00.000Z', '2026-11-05T06-59-59.999Z'] });
+    expect(removed).toEqual(['kb/_runs/2026-11-05T06-59-59.999Z']);
+  });
+
+  it('a record that cannot be written is logged with its cause, and the update ends as it ran', async () => {
+    const { outcome, kept, logged } = await update(UPDATE, { failRecordWrite: true });
+    expect(outcome).toEqual(CLEAN);
+    expect(kept).toBeUndefined();
+    expect(logged).toEqual([{ level: 'warn', event: 'lastUpdate.unkept', meta: { cause: 'write-failed' } }]);
+  });
+
+  it('with a max age of 60 minutes, an update in the same minute as the last one does nothing', async () => {
+    const { ran } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: NOW });
+    expect(ran).toHaveLength(0);
+  });
+
+  it('with a max age of 60 minutes, an update exactly 60 minutes after the last one runs', async () => {
+    const { ran } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T06:00:00.000Z' });
+    expect(ran).toHaveLength(1);
   });
 });

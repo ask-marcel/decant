@@ -47,6 +47,7 @@ describe('reading what the operator asked for', () => {
         help: false,
         refresh: false,
         timezone: '',
+        keepRunsDays: 7,
       },
     });
   });
@@ -349,5 +350,21 @@ describe('asking for one thing', () => {
 
   it('a value with no get before it is still an argument nobody expected', () => {
     expect(parse('AAMkAGI=')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'unexpected argument: AAMkAGI=' } });
+  });
+});
+
+describe('keeping the change files of the last days', () => {
+  it('keep-runs 30 keeps the run folders of 30 days, and without it a run keeps 7', () => {
+    expect(parse('update --keep-runs 30')).toMatchObject({ ok: true, value: { keepRunsDays: 30 } });
+    expect(parse('update')).toMatchObject({ ok: true, value: { keepRunsDays: 7 } });
+  });
+
+  it('a number of days that is not a whole number, at least 1, is refused', () => {
+    for (const value of ['0', '2.5', 'week']) {
+      expect(parse(`update --keep-runs ${value}`)).toEqual({
+        ok: false,
+        error: { kind: 'bad-option', message: `--keep-runs expects a whole number of days, at least 1, got: ${value}` },
+      });
+    }
   });
 });

@@ -4,6 +4,7 @@ import { SINCE_SHAPE, parseSince } from '../domain/sync-window.ts';
 import { parseGetTarget } from '../domain/get-target.ts';
 import type { GetTarget } from '../domain/get-target.ts';
 import { err, ok } from '../domain/result.ts';
+import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import type { WholeKind } from '../use-cases/run-sync.ts';
 
 export type Command = 'sync' | 'update' | 'get';
@@ -47,6 +48,8 @@ export type Options = {
   readonly since?: string;
   // An update that finished less than this many minutes ago makes this one do nothing.
   readonly maxAgeMinutes?: number;
+  // How many days of `_runs/` folders, the change files, to keep.
+  readonly keepRunsDays: number;
   // The folder the knowledge base is written to. None means the configuration decides, which reads
   // `KB_ROOT` and falls back to `kb`.
   readonly out?: string;
@@ -76,6 +79,7 @@ const DEFAULTS: Options = {
   every: [],
   help: false,
   timezone: '',
+  keepRunsDays: DEFAULT_KEEP_RUNS_DAYS,
 };
 
 // Reading the text out of images and scanned PDFs is asked for, with `--ocr` or by naming a language:
@@ -118,6 +122,7 @@ const FLAGS_WITH_VALUE = new Set([
   '--convert-timeout',
   '--since',
   '--max-age',
+  '--keep-runs',
   '--timezone',
   '--out',
 ]);
@@ -150,6 +155,12 @@ const withMaxAge = (options: Options, value: string): Result<Options, OptionsErr
   const minutes = Number(value);
   if (!Number.isInteger(minutes) || minutes < 1) return err({ kind: 'bad-option', message: `--max-age expects a whole number of minutes, at least 1, got: ${value}` });
   return ok({ ...options, maxAgeMinutes: minutes });
+};
+
+const withKeepRuns = (options: Options, value: string): Result<Options, OptionsError> => {
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 1) return err({ kind: 'bad-option', message: `--keep-runs expects a whole number of days, at least 1, got: ${value}` });
+  return ok({ ...options, keepRunsDays: days });
 };
 
 const withConvertTimeout = (options: Options, value: string): Result<Options, OptionsError> => {
@@ -207,6 +218,7 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--convert-timeout', withConvertTimeout],
   ['--since', withSince],
   ['--max-age', withMaxAge],
+  ['--keep-runs', withKeepRuns],
   ['--timezone', withTimezone],
   ['--out', withOut],
 ]);
@@ -324,6 +336,7 @@ export const USAGE = [
   '  --since <day|all>   reach back to this day, or through everything, and keep it for every later run',
   '                      a date as YYYY-MM-DD, not a count of days: --since 2026-01-31, or --since all',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
+  '  --keep-runs <days>  keep the change files of kb/_runs/ for this many days (default 7)',
   '  --out <folder>      write the knowledge base to this folder (default kb, or KB_ROOT)',
   '  --dry-run           show what would be done, write nothing',
   '  --max-size-mb <n>   skip files larger than this (default 50)',

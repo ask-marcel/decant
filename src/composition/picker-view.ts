@@ -1,4 +1,5 @@
 import {
+  renderChangeFile,
   renderChannelPicker,
   renderLibraryPicker,
   renderOcrGuide,
@@ -23,5 +24,6 @@ export const pickerView: PickerView = {
   sinceQuestion: renderSinceQuestion,
   sinceRefused: renderSinceRefused,
   stillFresh: renderStillFresh,
+  changeFile: renderChangeFile,
   ocrGuide: renderOcrGuide,
 };
