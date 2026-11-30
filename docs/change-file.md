@@ -8,16 +8,15 @@ change this document in the same commit.
 
 - decant writes one file for each run that changed one item or more. The run can be `update`, a
   named run (for example `decant --mailbox`), or a sync from the picker.
+- decant writes the rows while the run goes, not at the end. A source adds the row of an item to the
+  file before it saves the state that holds the item. Thus a row is on disk before the next run
+  stops to give it again.
 - A run that changed no item writes no file.
 - A dry run writes no file.
-- A run that stopped before the end writes the rows of the sources that got to the end before the
-  stop.
-- A source that stops in the middle gives no rows for that run. For the mailbox, this occurs only
-  when decant cannot save the state file. If the process is killed, the rows of the run are lost.
-  The state of the source moved on, so the next run does not give these rows again.
 - `decant get` writes no change file.
 
-After the file, decant prints one line on stdout:
+At the end of a run, also a run that stopped with an error, decant prints one line on stdout when
+the file has one row or more:
 
 ```text
 changes: <absolute path of changes.jsonl>
@@ -25,6 +24,22 @@ changes: <absolute path of changes.jsonl>
 
 The summaries of the sources also go to stdout. Thus find the line by its start, `changes: `. The
 progress bar and the logs go to stderr.
+
+### A run that did not get to the end
+
+A run can stop with an error (for example, the sign-in lapsed), or a person or the system can kill
+the process.
+
+- The file of that run holds the rows of the items that the run wrote before it stopped. Use these
+  rows: the items are in `kb/`, and their state is saved.
+- A killed run prints no `changes:` line. The last line of its file can be cut. Skip a last line
+  that is not valid JSON.
+- A run got to the end if and only if `last_run` in `kb/.last-update.json` is equal to the `run` of
+  its rows. A stopped or killed run does not change `last_run`.
+- A row can come again in the next run. This occurs when the process was killed after decant wrote
+  the row and before it saved the state. The repeated row has the same `source_kind`, `source`,
+  `key`, `kind`, `what` and ids, and a later `run`. Thus decant gives each change one time or
+  more, never zero times. A caller must accept a row that it already has.
 
 ## The folder name
 
@@ -149,23 +164,30 @@ These items come in a later version. The contract above does not change for them
 
 ## How a source adds its rows
 
-1. Build a `Change` (`src/domain/change-row.ts`) for each item that the run wrote. Do not fill `run`.
-   The writer adds it.
-2. Put the rows in the `changes` field of the `SourceRun` that the source gives back.
-3. Give a row only for an item whose write is saved in the state of the source. A source that
-   stops in the middle gives back no `SourceRun`, so its rows are lost.
-4. Give no rows for a dry run.
-5. Write a test for each kind of row at the primary port of the source.
+1. Take `recordChanges` (type `RecordChanges`, `src/use-cases/ports/record-changes.ts`) in the
+   input of the source. `src/use-cases/run-sync.ts` gives it from `RunSyncInput.recordChanges`:
+   add the field to the call of your source there.
+2. Build a `Change` (`src/domain/change-row.ts`) for each item that the source wrote. Do not fill
+   `run`. The change log adds it.
+3. Call `recordChanges` with the rows of an item before the state save that holds the item. Do not
+   keep the rows until the end of the source.
+4. If `recordChanges` gives an error, stop the source before that state save, with the error as the
+   step error. The next run then writes the item again and gives its row.
+5. Give no rows for a dry run.
+6. Write a test for each kind of row at the primary port of the source, and a test that the row is
+   recorded before the state holds the item.
 
-The writer (`src/use-cases/write-change-file.ts`) collects the rows of all sources and writes the
-file. `src/use-cases/update-when-stale.ts` calls it at the end of each run.
+The change log (`src/use-cases/change-log.ts`) appends the rows to the file. Each call is one
+append, so the rows of one item land together. `src/use-cases/update-when-stale.ts` opens the log
+at the start of the run and closes it at the end. The mailbox
+(`src/use-cases/sync-mailbox.ts`, `drainQueue`) is the example.
 
 ## `kb/.last-update.json`
 
 | Field | Value |
 |---|---|
 | `at` | The start time of the last `update` that got to the end. `--max-age` reads only this field. |
-| `last_run` | The start time of the last run that got to the end: an `update`, a named run, or a sync from the picker that ran one source or more. |
+| `last_run` | The start time of the last run that got to the end: an `update`, a named run, or a sync from the picker that ran one source or more. A stopped or killed run does not change it. |
 
 A named run keeps the `at` of the last full update. Thus a named run does not make a later
 `update --max-age` skip the sources that the named run did not sync.

@@ -144,6 +144,10 @@ time. After the file, decant prints its path on stdout on a line of its own:
 changes: /data/kb/_runs/2026-11-17T09-00-02.123Z/changes.jsonl
 ```
 
+decant writes each row before it saves the state of the item. Thus a run that stops, or that you
+kill, keeps the rows of what it wrote, and the next run can give a row again. A run got to the end
+if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
+
 A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
 number. Today only the mailbox gives rows. The fields, their values and the rule of the stamp are
