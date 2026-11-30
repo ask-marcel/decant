@@ -35,6 +35,7 @@ import type { ArchiveCut, ReportEntry, ReportNotes, ReportRun } from '../domain/
 import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason } from '../domain/report.ts';
 import type { ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
+import type { Change } from '../domain/change-row.ts';
 import type { ConvertFile } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
@@ -92,6 +93,8 @@ export type SourceRun = {
   readonly source: string;
   readonly summary: RunSummary;
   readonly notes: RunNotes;
+  // The items this run changed, for the change file of the run. Absent from a source that gives none.
+  readonly changes?: ReadonlyArray<Change>;
 };
 
 export type SyncSite = (input: SyncSiteInput) => Promise<Result<SourceRun, StepError>>;
