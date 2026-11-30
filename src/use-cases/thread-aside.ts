@@ -37,7 +37,8 @@ const filesAside = async (deps: ThreadAsideDeps, threadId: string, paths: Readon
 
 // What a thread put aside whole came to: named once in the report by its note, or, when the note
 // would not move, why. Left where it is, the note still reads as current, so the thread is kept.
-export type ThreadAside = { readonly moved: true; readonly entry: ReportEntry } | { readonly moved: false; readonly reason: string };
+// `to` is where the note went, absent when the note was not on disk.
+export type ThreadAside = { readonly moved: true; readonly entry: ReportEntry; readonly to?: string } | { readonly moved: false; readonly reason: string };
 
 // A thread put aside whole: its note and every file its folder held, as one set. Once the note has
 // moved, the thread leaves the state, so a file of it that would not move is in no record: it is
@@ -48,7 +49,8 @@ export const threadAside = async (deps: ThreadAsideDeps, root: string, threadId:
   const stuck = aside.failed.find((missed) => missed.path === note);
   if (stuck !== undefined) return { moved: false, reason: `${NOT_MOVED}: ${stuck.error.kind}` };
   await letGo(deps, aside);
-  return { moved: true, entry: { path: record.file, reason } };
+  const to = aside.moved.find((move) => move.from === note)?.to;
+  return { moved: true, entry: { path: record.file, reason }, ...(to === undefined ? {} : { to }) };
 };
 
 // What one thread's write adds to a run, folded onto the state after the window's writes.

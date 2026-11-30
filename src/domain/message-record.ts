@@ -43,6 +43,11 @@ export const marksOf = (message: MailMessage): MessageMarks => ({
   categories: message.categories ?? [],
 });
 
+// The stable key of a mail: its RFC Message-ID, which stays when the mail moves to another folder,
+// where Graph gives it a new id. Empty when the source gave none. The one place this key is read, so
+// the change file, the note and the message index give the same key.
+export const mailKey = (message: Pick<MessageRecord, 'internetMessageId'>): string => message.internetMessageId;
+
 const asSet = (texts: ReadonlyArray<string>): string => JSON.stringify(texts.toSorted(compareText));
 
 // Categories are compared as a set: Graph owes no order to a list a person added to one at a time.
