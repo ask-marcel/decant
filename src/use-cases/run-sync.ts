@@ -11,7 +11,8 @@ import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
-import { SINCE_SHAPE, dayOf, parseSince } from '../domain/sync-window.ts';
+import { REACH_SHAPE, dayOf, parseReach, startDay } from '../domain/sync-window.ts';
+import type { Reach } from '../domain/sync-window.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
 import type { DriveReader, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
@@ -55,9 +56,11 @@ export type RunSyncDeps = {
   readonly rememberSites: (sites: ReadonlyArray<SiteSummary>) => Promise<void>;
   // How far back the runs reach, as an earlier run kept it: undefined when none ever was, refused
   // when the file keeping it says something that is not a reach.
-  readonly storedSince: () => Promise<Result<string | undefined, StepError>>;
+  readonly storedSince: () => Promise<Result<Reach | undefined, StepError>>;
   // Kept for every run after this one. One that cannot be kept is asked for again on the next run.
-  readonly rememberSince: (since: string) => Promise<void>;
+  readonly rememberSince: (reach: Reach) => Promise<void>;
+  // The day of this run, counted in the zone the knowledge base keeps: where a count of days starts.
+  readonly today: () => string;
   readonly syncMailbox: SyncMailbox;
   readonly syncGroup: SyncGroup;
   readonly syncTodo: SyncTodo;
@@ -126,6 +129,9 @@ export type RunSyncInput = {
   // How far back to reach, a day or all, as `--since` named it. Kept for every run after this one,
   // in place of whatever an earlier run kept.
   readonly since?: string;
+  // How far back to reach as a count of days, as `--since-days` named it: kept as the count, so each
+  // run after this one starts that many days before its own day.
+  readonly sinceDays?: number;
   // Ignore what was stored and list for real, for when a site is known to be new.
   readonly refresh?: boolean;
   // Where each source puts the rows of the items it wrote, before it saves its state.
@@ -832,10 +838,18 @@ const chooseAndSync = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Ru
 // whatever an earlier run kept. Neither leaves the reach undefined: the picker answers that by
 // asking, and every other way of running with everything, since `update` runs unattended and a
 // source named on the command line is named for a script.
+// A count of days is kept as the count and handed on as the day it comes to today.
 const knownSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<string | undefined, StepError>> => {
-  if (input.since === undefined) return deps.storedSince();
-  if (!input.dryRun) await deps.rememberSince(input.since);
-  return ok(input.since);
+  const named = input.sinceDays === undefined ? input.since : { days: input.sinceDays };
+  if (named === undefined) return keptStart(deps);
+  if (!input.dryRun) await deps.rememberSince(named);
+  return ok(startDay(named, deps.today()));
+};
+
+const keptStart = async (deps: RunSyncDeps): Promise<Result<string | undefined, StepError>> => {
+  const kept = await deps.storedSince();
+  if (!kept.ok) return kept;
+  return ok(kept.value === undefined ? undefined : startDay(kept.value, deps.today()));
 };
 
 // Asked once a source is chosen, so a run that quits at the picker asks and keeps nothing. An answer
@@ -843,12 +857,12 @@ const knownSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Resul
 const askSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<string, StepError>> => {
   deps.prompt.show(deps.view.sinceQuestion());
   for (;;) {
-    const answer = await deps.prompt.ask(`Since (${SINCE_SHAPE}):`);
-    if (answer === '') return failed('pickSince', 'bad-choice', `answer with ${SINCE_SHAPE}`);
-    const since = parseSince(answer);
-    if (since.ok) {
-      if (!input.dryRun) await deps.rememberSince(since.value);
-      return since;
+    const answer = await deps.prompt.ask(`Since (${REACH_SHAPE}):`);
+    if (answer === '') return failed('pickSince', 'bad-choice', `answer with ${REACH_SHAPE}`);
+    const reach = parseReach(answer);
+    if (reach.ok) {
+      if (!input.dryRun) await deps.rememberSince(reach.value);
+      return ok(startDay(reach.value, deps.today()));
     }
     deps.prompt.show(deps.view.sinceRefused(answer));
   }
