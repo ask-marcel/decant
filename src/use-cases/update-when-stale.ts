@@ -7,7 +7,7 @@ import type { PickerView } from './ports/picker-view.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { RunSync, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
-import type { WriteChangeFile } from './write-change-file.ts';
+import type { OpenChangeLog } from './change-log.ts';
 
 export const LAST_UPDATE_FILE = '.last-update.json';
 
@@ -27,8 +27,8 @@ export type UpdateWhenStaleDeps = {
   readonly prompt: Prompt;
   readonly view: Pick<PickerView, 'stillFresh' | 'changeFile'>;
   readonly kbRoot: string;
-  // The file naming each item the run changed, under the start time of the run.
-  readonly writeChangeFile: WriteChangeFile;
+  // The file naming each item the run changed, under the start time of the run, written as it goes.
+  readonly openChangeLog: OpenChangeLog;
 };
 
 const MINUTE = 60_000;
@@ -72,7 +72,9 @@ const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, at: string, r
 
 // An agent can ask for an update before each question it answers: with a max age, an update that
 // follows one a short time ago does nothing, asks Graph nothing, and leaves the last report in place.
-// A run that stopped still writes the rows of the sources it got through: their documents are on disk.
+// Each source records its rows in the change file before it saves its state, so a run that stopped,
+// or was killed, leaves on disk the rows of what it wrote. Only a run that got to the end moves
+// `last_run`.
 export const createUpdateWhenStale =
   (deps: UpdateWhenStaleDeps): UpdateWhenStale =>
   async (input) => {
@@ -82,10 +84,10 @@ export const createUpdateWhenStale =
       deps.prompt.show(deps.view.stillFresh(fresh.ago, fresh.maxAge));
       return { ok: true, value: [] };
     }
-    const outcome = await deps.runSync(input);
-    const ran = outcome.ok ? outcome.value : (outcome.error.ran ?? []);
-    const changes = await deps.writeChangeFile({ startedAt: now, ran, dryRun: input.dryRun, keepDays: input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS });
-    if (outcome.ok) await keep(deps, input, now, ran);
+    const log = deps.openChangeLog({ startedAt: now, dryRun: input.dryRun });
+    const outcome = await deps.runSync({ ...input, recordChanges: log.record });
+    const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
+    if (outcome.ok) await keep(deps, input, now, outcome.value);
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     return outcome;
   };

@@ -18,6 +18,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { PickerView } from './ports/picker-view.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { ChannelSummary, TeamReader, TeamSummary } from './ports/team-reader.ts';
@@ -127,6 +128,8 @@ export type RunSyncInput = {
   readonly since?: string;
   // Ignore what was stored and list for real, for when a site is known to be new.
   readonly refresh?: boolean;
+  // Where each source puts the rows of the items it wrote, before it saves its state.
+  readonly recordChanges?: RecordChanges;
 };
 
 // A run that stops carries out the sources that did finish. They wrote their documents and their own
@@ -197,7 +200,13 @@ const syncOne = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, dr
 
 const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('mailbox.started', {});
-  const summary = await deps.syncMailbox({ maxBytes: input.maxBytes, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since) });
+  const summary = await deps.syncMailbox({
+    maxBytes: input.maxBytes,
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    since: dayOf(input.since),
+    recordChanges: input.recordChanges,
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(MAILBOX_NAME, summary.value.summary, input.dryRun));
   return summary;
 };

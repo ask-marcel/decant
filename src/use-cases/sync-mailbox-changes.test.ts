@@ -6,6 +6,8 @@ import { emptyMailboxState, serializeMailboxState, withConversation, withRetry, 
 import type { MailboxState, ThreadRecord } from '../domain/mail-state.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
 import { err, ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
+import type { StepError } from './ports/step-error.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
@@ -84,14 +86,28 @@ type Seeds = {
   readonly fails?: boolean;
   readonly dryRun?: boolean;
   readonly texts?: Readonly<Record<string, string>>;
+  // The change file refuses each row, as a full disk does.
+  readonly refuseRows?: boolean;
 };
 
-const changesOf = async (seeds: Seeds): Promise<{ readonly changes: ReadonlyArray<Change> | undefined; readonly inputs: ReadonlyArray<RenderThreadInput> }> => {
+type Synced = {
+  readonly changes: ReadonlyArray<Change>;
+  readonly inputs: ReadonlyArray<RenderThreadInput>;
+  readonly result: Awaited<ReturnType<ReturnType<typeof createSyncMailbox>>>;
+  // The state file as it was when each row was recorded, and at the end.
+  readonly stateAtRecord: ReadonlyArray<string | undefined>;
+  readonly stateAfter: string | undefined;
+};
+
+const changesOf = async (seeds: Seeds): Promise<Synced> => {
   const inputs: RenderThreadInput[] = [];
+  const changes: Change[] = [];
+  const stateAtRecord: Array<string | undefined> = [];
   const state: Readonly<Record<string, string>> = seeds.state === undefined ? {} : { [STATE_PATH]: serializeMailboxState(seeds.state) };
+  const files = createFilesFake({ texts: { ...state, ...seeds.texts } });
   const syncMailbox = createSyncMailbox({
     reader: createMailReaderFake(seeds.reader),
-    files: createFilesFake({ texts: { ...state, ...seeds.texts } }),
+    files,
     logger: createLoggerFake(),
     progress: createProgressFake(),
     clock: createClockFake('2026-11-17T09:00:02.123Z'),
@@ -103,8 +119,14 @@ const changesOf = async (seeds: Seeds): Promise<{ readonly changes: ReadonlyArra
       return ok(seeds.outcome ?? writes([recorded()]));
     },
   });
-  const result = await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: seeds.dryRun ?? false });
-  return { changes: result.ok ? result.value.changes : undefined, inputs };
+  const recordChanges = async (rows: ReadonlyArray<Change>): Promise<Result<void, StepError>> => {
+    stateAtRecord.push(files.written.get(STATE_PATH));
+    if (seeds.refuseRows === true) return err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' });
+    changes.push(...rows);
+    return ok(undefined);
+  };
+  const result = await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: seeds.dryRun ?? false, recordChanges });
+  return { changes, inputs, result, stateAtRecord, stateAfter: files.written.get(STATE_PATH) };
 };
 
 const swept = (messages: ReadonlyArray<MailMessage>, folders: ReadonlyArray<MailFolder> = [inbox]): MailReaderSeed => ({
@@ -234,7 +256,7 @@ describe('the rows the mailbox gives for the change file', () => {
 
   it('a thread that could not be written gives no row, and a dry run gives none', async () => {
     expect((await changesOf({ reader: swept([message()]), fails: true })).changes).toStrictEqual([]);
-    expect((await changesOf({ reader: swept([message()]), dryRun: true })).changes).toBeUndefined();
+    expect((await changesOf({ reader: swept([message()]), dryRun: true })).changes).toStrictEqual([]);
   });
 
   it('a thread written again with nothing changed in its mails gives no row', async () => {
@@ -242,5 +264,29 @@ describe('the rows the mailbox gives for the change file', () => {
     const { changes, inputs } = await changesOf({ state: owed, reader: swept([]), outcome: writes([recorded()]) });
     expect(inputs).toHaveLength(1);
     expect(changes).toStrictEqual([]);
+  });
+});
+
+const threadsIn = (state: string | undefined): Readonly<Record<string, unknown>> => (JSON.parse(state ?? '{}') as { threads?: Record<string, unknown> }).threads ?? {};
+
+const pendingIn = (state: string | undefined): ReadonlyArray<string> => (JSON.parse(state ?? '{}') as { pending?: ReadonlyArray<string> }).pending ?? [];
+
+describe('the rows of the mailbox on disk before its state', () => {
+  // A run killed between the two then gives the row again, where the other order would lose it.
+  it('the row of a new thread is recorded while the state file does not yet hold the thread, and the state holds it after', async () => {
+    const { changes, stateAtRecord, stateAfter, inputs } = await changesOf({ reader: swept([message()]) });
+    const key = inputs[0]?.threadId ?? '';
+    expect(changes).toEqual([expect.objectContaining({ key, kind: 'added' })]);
+    expect(stateAtRecord).toHaveLength(1);
+    expect(threadsIn(stateAtRecord[0])[key]).toBeUndefined();
+    expect(threadsIn(stateAfter)[key]).toBeDefined();
+  });
+
+  it('a row that cannot be written stops the mailbox before its thread is saved, and the thread stays in the queue', async () => {
+    const { result, stateAfter, inputs } = await changesOf({ reader: swept([message()]), refuseRows: true });
+    const key = inputs[0]?.threadId ?? '';
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(threadsIn(stateAfter)[key]).toBeUndefined();
+    expect(pendingIn(stateAfter)).toEqual([key]);
   });
 });

@@ -1915,3 +1915,11 @@ describe('taking whole groups of sources from the command line', () => {
     expect(prompt.asked).toStrictEqual([]);
   });
 });
+
+describe('the rows a run records as it goes', () => {
+  it('the mailbox gets the place to record its rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const { mailboxRuns } = await run([], { mailbox: true, recordChanges });
+    expect(mailboxRuns[0]?.recordChanges).toBe(recordChanges);
+  });
+});

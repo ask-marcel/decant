@@ -44,13 +44,14 @@ import {
 } from '../domain/mail-state.ts';
 import { widens } from '../domain/sync-window.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
 import { expiredCursor } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
@@ -95,6 +96,8 @@ export type SyncMailboxInput = {
   // Only conversations touched on or after this day are written. Applied to what the sweep
   // returned rather than to the sweep itself: Outlook's delta does not narrow by date.
   readonly since?: string;
+  // Where the row of each thread written goes, before the state that holds the thread is saved.
+  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncMailbox = (input: SyncMailboxInput) => Promise<Result<SourceRun, StepError>>;
@@ -665,11 +668,13 @@ const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): Readonl
   return at < 0 ? pending : [...pending.slice(0, at), ...pending.slice(at + 1)];
 };
 
+const recordOf = async (input: SyncMailboxInput, change: Change | undefined): Promise<Result<void, StepError>> =>
+  change === undefined || input.recordChanges === undefined ? ok(undefined) : input.recordChanges([change]);
+
 const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<SourceRun, StepError>> => {
   let current = state;
   let summary = EMPTY;
   let notes: RunNotes = NO_NOTES;
-  const changes: Change[] = [];
   let unsaved: Result<never, StepError> | undefined;
   const onDisk = await threadFoldersOn(deps.files, mailboxRoot(deps.kbRoot));
   deps.progress.start(current.pending.length, MAILBOX_NAME);
@@ -686,6 +691,13 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
       return outcome;
     },
     async (threadId, done) => {
+      // The row first: a row on disk with no state is given again by the next run, a state with no row
+      // never is.
+      const recorded = await recordOf(input, done.change);
+      if (!recorded.ok) {
+        unsaved = err(recorded.error);
+        return false;
+      }
       const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
       const saved = await save(deps.files, statePath, advanced, input.dryRun);
       if (!saved.ok) {
@@ -695,7 +707,6 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
       current = advanced;
       summary = tallied(summary, [done]);
       notes = noted(notes, [done]);
-      if (done.change !== undefined) changes.push(done.change);
       return true;
     }
   );
@@ -707,5 +718,5 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary, notes: withAbandoned, changes });
+  return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary, notes: withAbandoned });
 };
