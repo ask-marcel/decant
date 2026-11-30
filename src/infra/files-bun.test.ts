@@ -3,7 +3,7 @@ import { linkSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } 
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBunFiles, removeFolderAt } from './files-bun.ts';
+import { appendTextAt, createBunFiles, removeFolderAt } from './files-bun.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'contoso-kb-'));
 mkdirSync(join(root, 'Espace Contoso'));
@@ -251,5 +251,15 @@ describe('deleting a folder of the knowledge base', () => {
     expect(await removeFolderAt(folder)).toEqual({ ok: true, value: undefined });
     expect(readdirSync(join(root, '_runs'))).toStrictEqual([]);
     expect(await removeFolderAt(folder)).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe('adding lines to a file of the knowledge base', () => {
+  it('lines added make the folder, then go after the lines already there', async () => {
+    const path = join(root, 'appended', '2026-11-17T09-00-02.123Z', 'changes.jsonl');
+
+    expect(await appendTextAt(path, '{"key":"a"}\n')).toEqual({ ok: true, value: undefined });
+    expect(await appendTextAt(path, '{"key":"b"}\n')).toEqual({ ok: true, value: undefined });
+    expect(await Bun.file(path).text()).toBe('{"key":"a"}\n{"key":"b"}\n');
   });
 });

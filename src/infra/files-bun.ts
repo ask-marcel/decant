@@ -1,14 +1,15 @@
 // Bun has no primitive for directories: `Bun.file(dir).exists()` answers "is a file", and there is
 // no rename. `node:fs/promises` takes those calls, the removal of a folder a move left empty, and the
-// removal of a run folder past its days kept: the boundary carve-out in rule 20. Every file read,
+// removal of a run folder past its days kept, and the append to a change file, which the Bun file API
+// cannot do: the boundary carve-out in rule 20. Every file read,
 // write and removal below stays on the Bun file API.
-import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { WINDOWS_PATH_LIMIT } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
-import type { Files, FilesError, RemoveFolder } from '../use-cases/ports/files.ts';
+import type { AppendText, Files, FilesError, RemoveFolder } from '../use-cases/ports/files.ts';
 
 // Windows answers a path that is too long with `ENOENT: no such file or directory`, which sends the
 // reader looking for a folder that was never missing, so the length is said beside it. The length is
@@ -139,6 +140,18 @@ const moveTo = async (io: Renaming, from: string, to: string, platform: string):
 export const removeFolderAt: RemoveFolder = async (path) => {
   try {
     await rm(path, { recursive: true, force: true });
+    return ok(undefined);
+  } catch (error) {
+    return err({ kind: 'write-failed', path, message: formatError(error) });
+  }
+};
+
+// Lines added at the end of a file, in one call, so a row is on disk before the state that follows it.
+// The folder is made first: the first row of a run opens the folder of the run.
+export const appendTextAt: AppendText = async (path, text) => {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await appendFile(path, text);
     return ok(undefined);
   } catch (error) {
     return err({ kind: 'write-failed', path, message: formatError(error) });

@@ -19,3 +19,7 @@ export type Files = {
 // Deletes a folder and all it holds. A folder that is not there is no error. Kept out of `Files`, so
 // only a use case that deletes on purpose gets it.
 export type RemoveFolder = (path: string) => Promise<Result<void, FilesError>>;
+
+// Adds text at the end of a file, and makes the file and its folder when they are not there. Kept out
+// of `Files` for the same reason: only the change log appends.
+export type AppendText = (path: string, text: string) => Promise<Result<void, FilesError>>;
