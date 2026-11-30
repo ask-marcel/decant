@@ -74,7 +74,8 @@ import { createWriteGlobalReport } from '../use-cases/write-global-report.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
 import { parseSiteCache, serializeSiteCache } from '../domain/site-cache.ts';
-import { SINCE_SHAPE, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { REACH_SHAPE, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps } from '../use-cases/run-sync.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
@@ -207,7 +208,9 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
       const text = await files.readText(path);
       if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err({ step: 'readSince', cause: text.error.kind, message: text.error.message });
       const since = parseSettings(text.value);
-      return since.ok ? since : err({ step: 'readSince', cause: since.error.kind, message: `${path} does not say ${SINCE_SHAPE}; run with --since to set it again` });
+      return since.ok
+        ? since
+        : err({ step: 'readSince', cause: since.error.kind, message: `${path} does not say ${REACH_SHAPE}; run with --since or --since-days to set it again` });
     },
     // A reach that cannot be kept is asked for again next run, so the run itself goes on.
     rememberSince: async (since) => {
@@ -398,6 +401,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     cachedSites,
     rememberSites,
     ...sinceAt(files, logger, config.kbRoot, config.timezone),
+    today: () => dayIn(clock.nowIso(), config.timezone),
     writeGlobalReport,
   });
   // Kept before the run starts, so a knowledge base made before the zone was kept keeps it from the

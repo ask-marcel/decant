@@ -2,7 +2,7 @@ import type { PickerRow, StandingRows } from '../domain/picker.ts';
 import type { AddressKind } from '../domain/address-kind.ts';
 import { kindOf } from '../domain/address-kind.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
-import { SINCE_SHAPE } from '../domain/sync-window.ts';
+import { REACH_SHAPE } from '../domain/sync-window.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 
 const files = (count: number): string => (count === 1 ? '1 file' : `${count} files`);
@@ -82,10 +82,10 @@ export const renderSinceQuestion = (): string =>
     'How far back should decant reach? From this day on it syncs mail, group inboxes, Teams posts,',
     'Teams chats, the calendar, library files and OneNote pages; To Do, Planner, lists and people',
     'always come whole.',
-    'The answer is kept for every later run; run with --since <day|all> to change it.',
+    'The answer is kept for every later run; run with --since <day|all> or --since-days <n> to change it.',
   ].join('\n');
 
-export const renderSinceRefused = (answer: string): string => `Not a day: ${answer}. Answer with ${SINCE_SHAPE}.`;
+export const renderSinceRefused = (answer: string): string => `Not a reach: ${answer}. Answer with ${REACH_SHAPE}.`;
 
 export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): string =>
   `The last update started ${minutesAgo} min ago, within --max-age ${maxAgeMinutes}: nothing to do.`;

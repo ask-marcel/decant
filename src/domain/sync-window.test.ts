@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { dayOf, isBefore, latestById, parseKeptZone, parseSettings, parseSince, serializeSettings, widens } from './sync-window.ts';
+import { dayOf, isBefore, latestById, parseKeptZone, parseReach, parseSettings, parseSince, serializeSettings, startDay, widens } from './sync-window.ts';
 
 describe('how far back a run reaches', () => {
   it('a day, or the word all, is a reach; anything else is refused', () => {
@@ -86,5 +86,44 @@ describe('keeping the reach for the runs after', () => {
     expect(parseSettings('20250101').ok).toBe(false);
     expect(parseSettings('null').ok).toBe(false);
     expect(parseSettings('not json').ok).toBe(false);
+  });
+
+  it('a count of days is kept as sinceDays and reads back as a count, and an older file with a day or all reads as before', () => {
+    const kept = serializeSettings({ days: 7 }, 'Europe/Paris');
+
+    expect(kept).toBe('{\n  "sinceDays": 7,\n  "timezone": "Europe/Paris"\n}\n');
+    expect(parseSettings(kept)).toEqual({ ok: true, value: { days: 7 } });
+    expect(parseKeptZone(kept)).toBe('Europe/Paris');
+    expect(parseSettings('{ "since": "2025-01-01" }')).toEqual({ ok: true, value: '2025-01-01' });
+    expect(parseSettings('{ "since": "all" }')).toEqual({ ok: true, value: 'all' });
+  });
+
+  it('a kept count that is not a whole number from 0 to 36500 is refused', () => {
+    for (const days of ['-1', '7.5', '"7"', '36501', 'null']) {
+      expect(parseSettings(`{ "sinceDays": ${days} }`)).toEqual({ ok: false, error: { kind: 'bad-since' } });
+    }
+    expect(parseSettings('{ "sinceDays": 0 }')).toEqual({ ok: true, value: { days: 0 } });
+    expect(parseSettings('{ "sinceDays": 36500 }')).toEqual({ ok: true, value: { days: 36500 } });
+  });
+});
+
+describe('a reach counted in days back from today', () => {
+  it('a count of days starts that many days before today, across a month, a year and a leap day', () => {
+    expect(startDay({ days: 7 }, '2026-11-17')).toBe('2026-11-10');
+    expect(startDay({ days: 1 }, '2026-01-01')).toBe('2025-12-31');
+    expect(startDay({ days: 1 }, '2028-03-01')).toBe('2028-02-29');
+    expect(startDay({ days: 0 }, '2026-11-17')).toBe('2026-11-17');
+    expect(startDay('2025-01-01', '2026-11-17')).toBe('2025-01-01');
+    expect(startDay('all', '2026-11-17')).toBe('all');
+  });
+
+  it('an answer to the picker is a day, all, or a count of days, and nothing else', () => {
+    expect(parseReach('7')).toEqual({ ok: true, value: { days: 7 } });
+    expect(parseReach('07')).toEqual({ ok: true, value: { days: 7 } });
+    expect(parseReach('2025-01-01')).toEqual({ ok: true, value: '2025-01-01' });
+    expect(parseReach('ALL')).toEqual({ ok: true, value: 'all' });
+    for (const answer of ['-1', '7.5', '1e3', ' 7', 'last week', '36501']) {
+      expect(parseReach(answer)).toEqual({ ok: false, error: { kind: 'bad-since' } });
+    }
   });
 });

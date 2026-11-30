@@ -12,6 +12,7 @@ import type { SiteCache } from '../domain/site-cache.ts';
 import { pickerView } from '../composition/picker-view.ts';
 import { createRunSync } from './run-sync.ts';
 import type { RunSyncInput } from './run-sync.ts';
+import type { Reach } from '../domain/sync-window.ts';
 import type { RunSummary, SourceRun, SyncSiteInput } from './sync-site.ts';
 import type { SyncMailboxInput } from './sync-mailbox.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -70,7 +71,9 @@ const run = async (
     // A report that could not be written, so there is no file to point the operator at.
     unreported?: boolean;
     // The reach an earlier run kept, all unless a test says otherwise, so no other test is asked for one.
-    stored?: string;
+    stored?: Reach;
+    // The day of the run, in the zone of the knowledge base: 2026-11-17 unless a test says otherwise.
+    today?: string;
     // No reach was ever kept: the first run.
     firstRun?: boolean;
     // The file keeping the reach says something that is not one.
@@ -100,7 +103,7 @@ const run = async (
   cause?: string;
   summaries?: ReadonlyArray<SourceRun>;
   remembered: Array<ReadonlyArray<{ id: string; name: string; webUrl: string }>>;
-  rememberedSince: string[];
+  rememberedSince: Reach[];
   reader: ReturnType<typeof createDriveReaderFake>;
 }> => {
   const calls: SyncSiteInput[] = [];
@@ -115,7 +118,7 @@ const run = async (
   const planRuns: string[] = [];
   const remembered: Array<ReadonlyArray<{ id: string; name: string; webUrl: string }>> = [];
   const mailboxRuns: SyncMailboxInput[] = [];
-  const rememberedSince: string[] = [];
+  const rememberedSince: Reach[] = [];
   const reached: Array<{ kind: string; since?: string }> = [];
   const reported: Array<{ ran: ReadonlyArray<SourceRun>; dryRun: boolean; stopped?: string }> = [];
   const prompt = createPromptFake(answers);
@@ -205,6 +208,7 @@ const run = async (
     rememberSince: async (since) => {
       rememberedSince.push(since);
     },
+    today: () => seeds.today ?? '2026-11-17',
     view: pickerView,
     rememberSites: async (listed) => {
       remembered.push(listed);
@@ -1148,6 +1152,7 @@ describe('when the knowledge base itself cannot be read', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ok(SOURCE_RUN),
@@ -1189,6 +1194,7 @@ describe('when the knowledge base itself cannot be read', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
     });
@@ -1257,6 +1263,7 @@ describe('when one site in a refresh fails', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ok(SOURCE_RUN),
@@ -1416,6 +1423,7 @@ describe('when a source run fails after it began', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ({ ok: false, error: { step: 'mailbox', cause: 'auth', message: 'token expired' } }),
@@ -1464,6 +1472,7 @@ describe('when a source run fails after it began', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ({ ok: false, error: { step: 'mailbox', cause: 'auth', message: 'token expired' } }),
@@ -1548,6 +1557,7 @@ describe('pointing a reader at the report a run leaves behind', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ok(SOURCE_RUN),
@@ -1594,6 +1604,7 @@ describe('pointing a reader at the report a run leaves behind', () => {
       cachedSites: async () => undefined,
       rememberSites: async () => undefined,
       storedSince: async () => ok('all'),
+      today: () => '2026-11-17',
       rememberSince: async () => undefined,
       view: pickerView,
       syncMailbox: async () => ok(SOURCE_RUN),
@@ -1701,7 +1712,7 @@ describe('stopping where a source fails, and nowhere else', () => {
 });
 
 describe('reaching back as far as the first run was told to', () => {
-  const ASKED = 'Since (a day like 2026-01-31, or all):';
+  const ASKED = 'Since (a day like 2026-01-31, a number of days like 7, or all):';
   const CALENDAR_SYNCED = { kind: 'calendar' as const, id: 'calendar', name: 'Calendar', lastRun: '2026-09-12T09:00:00Z', fileCount: 300 };
 
   it('a first run asks how far back to reach once a source is chosen, keeps the answer, and hands it to the source', async () => {
@@ -1714,7 +1725,7 @@ describe('reaching back as far as the first run was told to', () => {
         'How far back should decant reach? From this day on it syncs mail, group inboxes, Teams posts,',
         'Teams chats, the calendar, library files and OneNote pages; To Do, Planner, lists and people',
         'always come whole.',
-        'The answer is kept for every later run; run with --since <day|all> to change it.',
+        'The answer is kept for every later run; run with --since <day|all> or --since-days <n> to change it.',
       ].join('\n')
     );
     expect(mailboxRuns).toHaveLength(1);
@@ -1734,12 +1745,12 @@ describe('reaching back as far as the first run was told to', () => {
     const again = await run(['m', 'last week', '2025-01-01'], {}, { firstRun: true });
 
     expect(again.prompt.asked).toEqual(['Source:', ASKED, ASKED]);
-    expect(again.prompt.shown).toContain('Not a day: last week. Answer with a day like 2026-01-31, or all.');
+    expect(again.prompt.shown).toContain('Not a reach: last week. Answer with a day like 2026-01-31, a number of days like 7, or all.');
     expect(again.mailboxRuns[0]?.since).toBe('2025-01-01');
 
     const stopped = await run(['m', ''], {}, { firstRun: true });
 
-    expect(stopped).toMatchObject({ ok: false, step: 'pickSince', cause: 'bad-choice', error: 'answer with a day like 2026-01-31, or all' });
+    expect(stopped).toMatchObject({ ok: false, step: 'pickSince', cause: 'bad-choice', error: 'answer with a day like 2026-01-31, a number of days like 7, or all' });
     expect(stopped.mailboxRuns).toHaveLength(0);
     expect(stopped.rememberedSince).toStrictEqual([]);
   });
@@ -1810,6 +1821,45 @@ describe('reaching back as far as the first run was told to', () => {
     expect(mended.ok).toBe(true);
     expect(mended.calendarRuns).toEqual([{ since: '2025-01-01' }]);
     expect(mended.rememberedSince).toEqual(['2025-01-01']);
+  });
+
+  it('--since-days hands each source the day that many days before today, and keeps the count, not the day', async () => {
+    const { calendarRuns, rememberedSince } = await run([], { calendar: true, sinceDays: 7 }, { stored: '2024-06-01' });
+
+    expect(calendarRuns).toEqual([{ since: '2026-11-10' }]);
+    expect(rememberedSince).toEqual([{ days: 7 }]);
+  });
+
+  it('a kept count moves the window with each run: an update three days later reaches from three days later', async () => {
+    const { prompt, calendarRuns, rememberedSince } = await run([], { command: 'update' }, { stored: { days: 7 }, today: '2026-11-20', synced: [CALENDAR_SYNCED] });
+
+    expect(prompt.asked).toStrictEqual([]);
+    expect(calendarRuns).toEqual([{ since: '2026-11-13' }]);
+    expect(rememberedSince).toStrictEqual([]);
+  });
+
+  it('--since replaces a kept count, --since-days replaces a kept day, and a dry run with --since-days keeps nothing', async () => {
+    const toDay = await run([], { calendar: true, since: '2025-01-01' }, { stored: { days: 7 } });
+
+    expect(toDay.calendarRuns).toEqual([{ since: '2025-01-01' }]);
+    expect(toDay.rememberedSince).toEqual(['2025-01-01']);
+
+    const toCount = await run([], { calendar: true, sinceDays: 3 }, { stored: '2025-01-01' });
+
+    expect(toCount.calendarRuns).toEqual([{ since: '2026-11-14' }]);
+    expect(toCount.rememberedSince).toEqual([{ days: 3 }]);
+
+    const dry = await run([], { calendar: true, sinceDays: 3, dryRun: true }, { stored: '2025-01-01' });
+
+    expect(dry.calendarRuns).toEqual([{ since: '2026-11-14' }]);
+    expect(dry.rememberedSince).toStrictEqual([]);
+  });
+
+  it('the picker takes a number of days: the source is handed the day it comes to, and the count is kept', async () => {
+    const { mailboxRuns, rememberedSince } = await run(['m', '7'], {}, { firstRun: true });
+
+    expect(mailboxRuns[0]?.since).toBe('2026-11-10');
+    expect(rememberedSince).toEqual([{ days: 7 }]);
   });
 });
 

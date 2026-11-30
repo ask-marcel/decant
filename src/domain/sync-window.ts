@@ -26,6 +26,41 @@ export const parseSince = (text: string): Result<string, SinceError> => {
   return since === ALL || isDay(since) ? ok(since) : err({ kind: 'bad-since' });
 };
 
+// A reach kept as a count of days, not as a day: each run starts that many days before its own
+// today, so a knowledge base kept up to date each hour keeps a window that moves with the calendar.
+export type DaysBack = { readonly days: number };
+
+// What a knowledge base keeps: a day, all, or a count of days.
+export type Reach = string | DaysBack;
+
+// A hundred years, past the start of any mailbox.
+const MAX_DAYS = 36_500;
+
+export const SINCE_DAYS_SHAPE = `a whole number of days from 0 to ${MAX_DAYS}`;
+
+// What the picker tells a person who must answer with a reach.
+export const REACH_SHAPE = 'a day like 2026-01-31, a number of days like 7, or all';
+
+const isDayCount = (count: unknown): count is number => typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= MAX_DAYS;
+
+// Digits only: a sign, a decimal point, an exponent or a space is not a count somebody typed.
+export const parseSinceDays = (text: string): Result<number, SinceError> => {
+  const count = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  return isDayCount(count) ? ok(count) : err({ kind: 'bad-since' });
+};
+
+// No day has only digits, so a count and a day cannot be read one for the other.
+export const parseReach = (text: string): Result<Reach, SinceError> => {
+  const count = parseSinceDays(text);
+  return count.ok ? ok({ days: count.value }) : parseSince(text);
+};
+
+const DAY_MS = 86_400_000;
+
+// The day a reach starts on, for a run whose own day is `today`. Counted on the UTC calendar, which
+// has no change of hour, so a count of days is always that many days.
+export const startDay = (reach: Reach, today: string): string => (typeof reach === 'string' ? reach : new Date(Date.parse(today) - reach.days * DAY_MS).toISOString().slice(0, 10));
+
 // The day a source is handed, or none for everything: the shape each source takes its window in. No
 // reach named at all is everything too.
 export const dayOf = (since: string | undefined): string | undefined => (since === ALL ? undefined : since);
@@ -53,14 +88,24 @@ export const latestById = <T extends { readonly id: string }>(items: ReadonlyArr
 
 // The zone goes beside the reach, so every run counts its days where the first one did: a run from
 // a laptop in another country would otherwise file the same day's mail under a second folder.
-export const serializeSettings = (since: string, timezone?: string): string => `${JSON.stringify({ since, timezone }, undefined, 2)}\n`;
+// A count of days goes under its own name, so a file with `since` stays what it always was.
+export const serializeSettings = (reach: Reach, timezone?: string): string => {
+  const kept = typeof reach === 'string' ? { since: reach, timezone } : { sinceDays: reach.days, timezone };
+  return `${JSON.stringify(kept, undefined, 2)}\n`;
+};
+
+const keptField = (text: string, field: string): unknown => {
+  const raw = parseJson(text);
+  return raw.ok && typeof raw.value === 'object' && raw.value !== null ? Object.entries(raw.value).find(([key]) => key === field)?.[1] : undefined;
+};
 
 // Refused rather than read as everything: a day mistyped by hand would otherwise sync the whole
 // history on the next `update`, which is the one thing the day was set to stop.
-export const parseSettings = (text: string): Result<string, SinceError> => {
-  const raw = parseJson(text);
-  const since = raw.ok && typeof raw.value === 'object' && raw.value !== null && 'since' in raw.value ? raw.value.since : undefined;
-  return typeof since === 'string' ? parseSince(since) : err({ kind: 'bad-since' });
+export const parseSettings = (text: string): Result<Reach, SinceError> => {
+  const since = keptField(text, 'since');
+  if (typeof since === 'string') return parseSince(since);
+  const days = keptField(text, 'sinceDays');
+  return isDayCount(days) ? ok({ days }) : err({ kind: 'bad-since' });
 };
 
 // Read leniently, unlike the reach: a zone that is missing, mistyped or unknown to this machine is

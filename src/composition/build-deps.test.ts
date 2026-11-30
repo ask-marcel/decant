@@ -466,7 +466,11 @@ describe('keeping how far back the runs reach', () => {
 
     expect(await wired(mistyped, createPromptFake()).runSync({ ...RUN, command: 'update' })).toEqual({
       ok: false,
-      error: { step: 'readSince', cause: 'bad-since', message: 'kb/.decant.json does not say a day like 2026-01-31, or all; run with --since to set it again' },
+      error: {
+        step: 'readSince',
+        cause: 'bad-since',
+        message: 'kb/.decant.json does not say a day like 2026-01-31, a number of days like 7, or all; run with --since or --since-days to set it again',
+      },
     });
 
     const locked = createFilesFake({ failReadWith: { kind: 'read-failed', path: 'kb/.decant.json', message: 'permission denied' } });

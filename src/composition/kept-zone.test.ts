@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import { readKeptConfig } from './kept-zone.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { keepZone, readKeptConfig } from './kept-zone.ts';
 
 const INPUT = { env: {}, ocrLang: 'en', interactive: false, timezone: '', machineTimezone: 'Europe/Berlin' };
 
@@ -13,5 +14,13 @@ describe('the zone a knowledge base keeps', () => {
     expect(await readKeptConfig({ ...INPUT, out: 'export' }, files)).toMatchObject({ kbRoot: 'export', timezone: 'Asia/Shanghai' });
     expect(await readKeptConfig({ ...INPUT, out: 'export', timezone: 'Europe/Paris' }, files)).toMatchObject({ timezone: 'Europe/Paris' });
     expect(await readKeptConfig(INPUT, files)).toMatchObject({ kbRoot: 'kb', timezone: 'Europe/Berlin' });
+  });
+
+  it('a knowledge base that keeps a count of days keeps the count, not a day, when its zone changes', async () => {
+    const files = createFilesFake({ texts: { 'kb/.decant.json': '{ "sinceDays": 7, "timezone": "Asia/Shanghai" }' } });
+
+    await keepZone(files, createLoggerFake(), 'kb', 'Europe/Paris');
+
+    expect(files.written.get('kb/.decant.json')).toBe('{\n  "sinceDays": 7,\n  "timezone": "Europe/Paris"\n}\n');
   });
 });
