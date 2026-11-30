@@ -11,7 +11,7 @@ import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import type { RunFailure, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import { createUpdateWhenStale } from './update-when-stale.ts';
-import { createWriteChangeFile } from './write-change-file.ts';
+import { createOpenChangeLog } from './change-log.ts';
 import type { UpdateInput } from './update-when-stale.ts';
 
 const RECORD = 'kb/.last-update.json';
@@ -39,7 +39,14 @@ const CHANGES = 'kb/_runs/2026-11-12T07-00-00.000Z/changes.jsonl';
 
 const update = async (
   input: UpdateInput,
-  seed: { lastAt?: string; outcome?: Result<ReadonlyArray<SourceRun>, RunFailure>; folders?: ReadonlyArray<string>; failRecordWrite?: boolean } = {}
+  seed: {
+    lastAt?: string;
+    outcome?: Result<ReadonlyArray<SourceRun>, RunFailure>;
+    // The rows the run records as it goes, before it ends with `outcome`.
+    records?: ReadonlyArray<Change>;
+    folders?: ReadonlyArray<string>;
+    failRecordWrite?: boolean;
+  } = {}
 ): Promise<Updated> => {
   const files = createFilesFake({
     texts: seed.lastAt === undefined ? {} : { [RECORD]: `{"at":"${seed.lastAt}"}` },
@@ -53,6 +60,7 @@ const update = async (
   const updateWhenStale = createUpdateWhenStale({
     runSync: async (given) => {
       ran.push(given);
+      if (seed.records !== undefined) await given.recordChanges?.(seed.records);
       return seed.outcome ?? CLEAN;
     },
     files,
@@ -61,7 +69,8 @@ const update = async (
     prompt,
     view: pickerView,
     kbRoot: 'kb',
-    writeChangeFile: createWriteChangeFile({
+    openChangeLog: createOpenChangeLog({
+      appendText: async (path, text) => files.writeText(path, (files.written.get(path) ?? '') + text),
       files,
       removeFolder: async (path) => {
         removed.push(path);
@@ -144,21 +153,21 @@ const newThread: Change = { sourceKind: 'mailbox', source: 'Mailbox', key: 'a3f9
 
 describe('the change file of a run', () => {
   it('an update that changed something writes its rows and shows the path of the file as its last line', async () => {
-    const { changes, shown } = await update(UPDATE, { outcome: ok([{ ...run(0), changes: [newThread] }]) });
+    const { changes, shown } = await update(UPDATE, { records: [newThread] });
     expect(changes).toContain('"key":"a3f9c1e0d2"');
     expect(shown.at(-1)).toBe(`changes: ${CHANGES}`);
   });
 
-  it('an update that stopped after the mailbox still writes the rows of the mailbox and shows the line', async () => {
-    const stopped = err({ step: 'listFolders', cause: 'auth', message: 'sign in again', ran: [{ ...run(0), changes: [newThread] }] });
-    const { changes, shown, kept } = await update(UPDATE, { outcome: stopped });
+  it('an update that stopped after the mailbox keeps the rows the mailbox recorded and shows the line', async () => {
+    const stopped = err({ step: 'listFolders', cause: 'auth', message: 'sign in again', ran: [run(0)] });
+    const { changes, shown, kept } = await update(UPDATE, { records: [newThread], outcome: stopped });
     expect(changes).toContain('"key":"a3f9c1e0d2"');
     expect(shown).toEqual([`changes: ${CHANGES}`]);
     expect(kept).toBeUndefined();
   });
 
   it('an update that --max-age skips writes no change file', async () => {
-    const { changes } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T06:48:00.000Z', outcome: ok([{ ...run(0), changes: [newThread] }]) });
+    const { changes } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T06:48:00.000Z', records: [newThread] });
     expect(changes).toBeUndefined();
   });
 });
