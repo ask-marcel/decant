@@ -71,6 +71,7 @@ const run = async (): Promise<number> => {
     chat: options.value.chat,
     every: options.value.every,
     since: options.value.since,
+    sinceDays: options.value.sinceDays,
     maxAgeMinutes: options.value.maxAgeMinutes,
     keepRunsDays: options.value.keepRunsDays,
     refresh: options.value.refresh,

@@ -207,9 +207,10 @@ flag stops the run with exit code 2 and a message that names the flag.
 
 ### How far back
 
-The first run that has something to sync asks how far back to reach: a day such as `2025-01-01`, or
-`all`. The answer is kept in `kb/.decant.json`, and every later run reaches back to the same day
-without asking, `update` included. From that day on, decant syncs mail, group inboxes, Teams posts,
+The first run that has something to sync asks how far back to reach: a day such as `2025-01-01`, a
+number of days such as `7`, or `all`. The answer is kept in `kb/.decant.json`, and every later run
+reaches back to the same day without asking, `update` included. A number of days is kept as the
+number, not as a day (see A window that moves). From that day on, decant syncs mail, group inboxes, Teams posts,
 Teams chats, the calendar, library files and OneNote pages, each by its own date: a message by the
 day it arrived, a chat message by the day it was written, a group thread by its last post, a post or
 a page by its last change, a file by its last
@@ -233,6 +234,27 @@ nothing: what is already in `kb/` stays. `update` and a run that names a source 
 with no day kept yet, they reach everything. Clearing `kb/` clears the day with it, and the next run
 asks again. A day that cannot be read, mistyped by hand in `kb/.decant.json`, stops the run rather
 than syncing everything; `--since` sets it again.
+
+#### A window that moves
+
+To reach back a number of days from the day of each run, run once with `--since-days`:
+
+```bash
+decant update --since-days 7
+```
+
+decant keeps the number (`"sinceDays": 7` in `kb/.decant.json`), not the day. Each later run starts
+its window that number of days before its own day, counted in the zone of the knowledge base (see
+Time zone). Thus a run on 17 November with `7` reaches from 10 November, and a run on 20 November
+reaches from 13 November. `0` reaches from the day of the run. The number must be a whole number
+from 0 to 36500. Each other value stops the run with exit code 2.
+
+- A later `--since <day|all>` replaces the kept number, and a later `--since-days` replaces a kept
+  day.
+- One run cannot have `--since` and `--since-days` together. The run stops with exit code 2.
+- A dry run uses the window and keeps nothing.
+- When the window moves forward, decant deletes nothing. What is already in `kb/` stays.
+- A `kb/.decant.json` written before this option, with a day or `all`, stays valid.
 
 For the mailbox and for Teams channels, decant sends the day to Microsoft Graph. Thus a first run
 reads only the mail and the posts from that day on, and a first run with the day of today is short.
@@ -304,6 +326,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
 | `--keep-runs <days>` | Keep the change files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see How far back) |
+| `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see A window that moves) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
 | `--dry-run` | Report what would be done and write nothing |
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
@@ -318,7 +341,7 @@ You can give many source flags in one command. decant syncs all the sources that
 
 ```
 kb/
-  .decant.json                      how far back the runs reach (a day, or all), and the time zone
+  .decant.json                      how far back the runs reach (a day, a number of days, or all), and the time zone
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
   _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed

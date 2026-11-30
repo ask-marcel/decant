@@ -109,6 +109,25 @@ describe('reading what the operator asked for', () => {
     expect(parse('--since all')).toMatchObject({ value: { since: 'all' } });
   });
 
+  it('--since-days takes a whole number of days from 0 to 36500', () => {
+    expect(parse('--mailbox --since-days 7')).toMatchObject({ value: { mailbox: true, sinceDays: 7 } });
+    expect(parse('--since-days 0')).toMatchObject({ value: { sinceDays: 0 } });
+    expect(parse('--since-days 36500')).toMatchObject({ value: { sinceDays: 36500 } });
+  });
+
+  it('--since-days refuses a value that is not a whole number from 0 to 36500, and says what it expects', () => {
+    for (const value of ['-1', '7.5', 'abc', '1e3', '36501']) {
+      expect(parse(`--since-days ${value}`)).toEqual({
+        ok: false,
+        error: { kind: 'bad-option', message: `--since-days expects a whole number of days from 0 to 36500, got: ${value}` },
+      });
+    }
+  });
+
+  it('--since and --since-days in one run are refused, since only one reach can be kept', () => {
+    expect(parse('--since 2026-01-01 --since-days 7')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'give --since or --since-days, not both' } });
+  });
+
   it('the update command asks nothing and refreshes what is already there', () => {
     expect(parse('update').ok && parse('update')).toMatchObject({ value: { command: 'update' } });
   });
@@ -320,6 +339,7 @@ describe('asking for one thing', () => {
       ['--yes', '--yes'],
       ['-y', '-y'],
       ['--since 2026-11-01', '--since'],
+      ['--since-days 7', '--since-days'],
       ['--timezone Asia/Shanghai', '--timezone'],
       ['--concurrency 2', '--concurrency'],
     ]) {
