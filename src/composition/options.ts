@@ -183,6 +183,13 @@ const withSinceDays = (options: Options, value: string): Result<Options, Options
   return days.ok ? ok({ ...options, sinceDays: days.value }) : err({ kind: 'bad-option', message: `--since-days expects ${SINCE_DAYS_SHAPE}, got: ${value}` });
 };
 
+// `all` takes the lists of every site; anything else names one site. A site called all is still
+// named by its id or its address.
+const withLists = (options: Options, value: string): Result<Options, OptionsError> => {
+  if (value !== 'all') return ok({ ...options, listsSite: value });
+  return ok({ ...options, every: options.every.includes('lists') ? options.every : [...options.every, 'lists'] });
+};
+
 // A slash on the end names the same folder and is dropped, since every path below is joined with
 // one. A name that is only slashes is refused: it is the root of the disk, never a knowledge base.
 const withoutEndSlash = (text: string): string => (text.endsWith('/') ? withoutEndSlash(text.slice(0, -1)) : text);
@@ -215,7 +222,7 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--todo-list', (options, value) => ok({ ...options, todoListId: value })],
   ['--team', (options, value) => ok({ ...options, teamId: value })],
   ['--notebook', (options, value) => ok({ ...options, notebookId: value })],
-  ['--lists', (options, value) => ok({ ...options, listsSite: value })],
+  ['--lists', withLists],
   ['--plan', (options, value) => ok({ ...options, planId: value })],
   ['--chat', (options, value) => ok({ ...options, chat: value })],
   ['--chats', withChats],
@@ -362,6 +369,7 @@ export const USAGE = [
   '  --team <name>       sync every channel of one Team, by its name or its id, without the picker',
   '  --notebook <name>   sync one OneNote notebook, by its name or its id, without the picker',
   '  --lists <site>      sync the lists of one SharePoint site, by its name, id or address, without the picker',
+  '  --lists all         sync the lists of every SharePoint site (not Loop, not OneDrive)',
   '  --plan <title>      sync one Planner plan, by its title or its id, without the picker',
   '  --chat <name>       sync one Teams chat, by its topic, by a person in it or by its id, and keep it for update',
   '  --sites all         sync every SharePoint site with all its libraries (not Loop, not OneDrive)',

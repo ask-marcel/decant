@@ -170,6 +170,13 @@ describe('reading what the operator asked for', () => {
     expect(parse('--lists Direction')).toMatchObject({ value: { listsSite: 'Direction' } });
   });
 
+  it('--lists all takes the lists of every site, and names no one site', () => {
+    const parsed = parse('--lists all');
+
+    expect(parsed).toMatchObject({ ok: true, value: { every: ['lists'] } });
+    expect(parsed.ok && parsed.value.listsSite).toBeUndefined();
+  });
+
   it('a plan can be named outright', () => {
     expect(parse('--plan Offsite')).toMatchObject({ value: { planId: 'Offsite' } });
   });

@@ -97,9 +97,9 @@ export type RunSyncDeps = {
   readonly writeGlobalReport: WriteGlobalReport;
 };
 
-// A kind of source the command line can take whole, every one of it: a site's lists are named one
-// site at a time, and the OneDrive is one, so neither is here.
-export type WholeKind = 'site' | 'loop' | 'team' | 'group' | 'todo' | 'notebook' | 'plan';
+// A kind of source the command line can take whole, every one of it. The OneDrive is one, so it is
+// not here.
+export type WholeKind = 'site' | 'loop' | 'team' | 'group' | 'todo' | 'notebook' | 'lists' | 'plan';
 
 export type RunSyncInput = {
   readonly command: 'sync' | 'update';
@@ -326,23 +326,27 @@ const SIGNED_OUT = 'auth';
 // An update runs unattended, so a source that fails is named at once, counted, and passed over rather
 // than ending the run: one Loop workspace whose libraries could not be found cost every source after
 // it, run after run. The report lists it under the ones to try again, and the exit code says so.
-const carryOn = async (deps: RunSyncDeps, steps: ReadonlyArray<Refreshing>): Promise<RunOutcome> => {
-  const summaries: SourceRun[] = [];
-  for (const { source, step } of steps) {
-    const summary = await step();
-    if (summary.ok) {
-      summaries.push(summary.value);
-      continue;
-    }
-    if (summary.error.cause === SIGNED_OUT) return stoppedAfter(summaries, summary.error);
-    const name = sourceLabel(source);
-    deps.prompt.show(deps.view.sourceFailed(name, summary.error.step, summary.error.message));
-    summaries.push(failedRun(source, name, summary.error));
-  }
-  return ok(summaries);
+const carryOn = async (deps: RunSyncDeps, steps: ReadonlyArray<Refreshing>): Promise<RunOutcome> => runInTurn(steps.map(({ source, step }) => passingOver(deps, source, step)));
+
+// What names a source that failed, in the run's own words and in the report.
+type Failing = Pick<SyncedSource, 'kind' | 'id' | 'name'>;
+
+// The same step, made to cost only its own source when it fails.
+const passingOver = (deps: RunSyncDeps, source: Failing, step: Step): Step => {
+  const passing: Step = async () => passedOver(deps, source, step);
+  return passing;
 };
 
-const failedRun = (source: SyncedSource, name: string, error: StepError): SourceRun => ({
+// One source that fails costs only itself: it is named at once and counted, and the run goes on.
+const passedOver = async (deps: RunSyncDeps, source: Failing, step: Step): Promise<Result<SourceRun, StepError>> => {
+  const summary = await step();
+  if (summary.ok || summary.error.cause === SIGNED_OUT) return summary;
+  const name = sourceLabel(source);
+  deps.prompt.show(deps.view.sourceFailed(name, summary.error.step, summary.error.message));
+  return ok(failedRun(source, name, summary.error));
+};
+
+const failedRun = (source: Failing, name: string, error: StepError): SourceRun => ({
   id: sourceKey(source),
   source: name,
   summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
@@ -649,10 +653,17 @@ const runMany = async (deps: RunSyncDeps, input: RunSyncInput, chosen: Sources, 
     ...chosen.todoLists.map((list) => () => syncTheTodoList(deps, input, list)),
     ...chosen.teams.map((team) => () => teamWithChannels(deps, input, team, alone)),
     ...chosen.notebooks.map((notebook) => () => syncTheNotebook(deps, input, notebook)),
-    ...chosen.lists.map((site) => () => syncTheLists(deps, input, site)),
+    ...chosen.lists.map((site) => listsStep(deps, input, site)),
     ...chosen.plans.map((plan) => () => syncThePlan(deps, input, plan)),
     ...standingSteps(deps, input, chosen.standing),
   ]);
+
+// The lists of every site are taken the way `update` takes every source: a site whose lists fail is
+// passed over, since the sites after it have nothing to do with it.
+const listsStep = (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef): Step => {
+  const step: Step = async () => syncTheLists(deps, input, site);
+  return input.every?.includes('lists') === true ? passingOver(deps, { kind: 'lists', id: site.id, name: site.name }, step) : step;
+};
 
 // The mailbox, the calendar and the people that were taken, after the numbered rows, as the picker
 // draws them.
@@ -733,9 +744,20 @@ const namedStanding = (input: RunSyncInput): Found | undefined => {
 
 // Every site of one kind, off the same listing the picker draws: a Loop workspace and a OneDrive are
 // sites underneath, and only their address says which they are.
-const wholeSites = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind): Promise<Found> => {
+const sitesOfKind = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind): Promise<Result<ReadonlyArray<SiteSummary>, StepError>> => {
   const listing = await listedSites(deps, input);
-  return listing.ok ? ok({ sites: listing.value.sites.filter((site) => kindOf(site) === kind) }) : listing;
+  return listing.ok ? ok(listing.value.sites.filter((site) => kindOf(site) === kind)) : listing;
+};
+
+const wholeSites = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind): Promise<Found> => {
+  const sites = await sitesOfKind(deps, input, kind);
+  return sites.ok ? ok({ sites: sites.value }) : sites;
+};
+
+// The lists of every SharePoint site the picker offers lists for: no Loop workspace, no OneDrive.
+const wholeLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Found> => {
+  const sites = await sitesOfKind(deps, input, 'site');
+  return sites.ok ? ok({ lists: sites.value }) : sites;
 };
 
 const wholeNotebooks = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Found> => {
@@ -758,6 +780,7 @@ const WHOLE: Readonly<Record<WholeKind, Lookup>> = {
   group: async (deps) => listedOrStop(await deps.groups.listGroups(), 'listGroups', (groups) => ({ groups })),
   todo: async (deps) => listedOrStop(await deps.todo.taskLists(), 'listTaskLists', (todoLists) => ({ todoLists })),
   notebook: wholeNotebooks,
+  lists: wholeLists,
   plan: async (deps) => wholePlans(deps),
 };
 

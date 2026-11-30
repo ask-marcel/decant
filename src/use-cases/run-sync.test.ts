@@ -58,6 +58,8 @@ const run = async (
     failNotebooks?: boolean;
     savedNotebook?: { id: string; name: string; webUrl: string; site: { id: string; name: string } | undefined };
     failLists?: boolean;
+    // The sites whose lists fail, each with the cause it fails with.
+    failListsOf?: Readonly<Record<string, string>>;
     plans?: ReadonlyArray<{ id: string; title: string; groupId: string }>;
     failPlans?: boolean;
     failPlanSync?: boolean;
@@ -185,6 +187,8 @@ const run = async (
     syncLists: async (input) => {
       listsRuns.push(input.site.name);
       if (seeds.failLists === true) return err({ step: 'listLists', cause: 'permanent', message: 'Forbidden' });
+      const cause = seeds.failListsOf?.[input.site.id];
+      if (cause !== undefined) return err({ step: 'listLists', cause, message: 'Forbidden' });
       return ok({ ...SOURCE_RUN, id: `lists:${input.site.id}`, source: `${input.site.name} (lists)` });
     },
     syncPlan: async (input) => {
@@ -1963,6 +1967,34 @@ describe('taking whole groups of sources from the command line', () => {
     expect(succeeded).toBe(true);
     expect(summaries).toStrictEqual([]);
     expect(prompt.asked).toStrictEqual([]);
+  });
+
+  it('--lists all syncs the lists of every SharePoint site, and of no Loop workspace or OneDrive, without the picker', async () => {
+    const { listsRuns, calls, prompt } = await run([], { every: ['lists'] }, EVERY_SITE);
+
+    expect(listsRuns).toEqual(['Espace Contoso', 'Direction']);
+    expect(calls).toStrictEqual([]);
+    expect(prompt.asked).toStrictEqual([]);
+  });
+
+  it('with --lists all, a site whose lists fail is named and counted as failed, and the next site still syncs', async () => {
+    const { ok: succeeded, listsRuns, summaries, prompt } = await run([], { every: ['lists'] }, { failListsOf: { 'contoso,1,2': 'permanent' } });
+
+    expect(succeeded).toBe(true);
+    expect(listsRuns).toEqual(['Espace Contoso', 'Direction']);
+    expect(summaries?.map((summary) => [summary.id, summary.summary.failed])).toEqual([
+      ['lists:contoso,1,2', 1],
+      ['lists:contoso,3,4', 0],
+    ]);
+    expect(prompt.shown).toContain(pickerView.sourceFailed('Espace Contoso (lists)', 'listLists', 'Forbidden'));
+  });
+
+  it('with --lists all, a sign-in that has run out stops the run at the site where it ran out', async () => {
+    const { ok: succeeded, cause, listsRuns } = await run([], { every: ['lists'] }, { failListsOf: { 'contoso,1,2': 'auth' } });
+
+    expect(succeeded).toBe(false);
+    expect(cause).toBe('auth');
+    expect(listsRuns).toEqual(['Espace Contoso']);
   });
 });
 
