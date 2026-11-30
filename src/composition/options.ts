@@ -1,6 +1,6 @@
 import type { Result } from '../domain/result.ts';
 import { isKnownZone } from '../domain/zoned-day.ts';
-import { SINCE_SHAPE, parseSince } from '../domain/sync-window.ts';
+import { SINCE_DAYS_SHAPE, SINCE_SHAPE, parseSince, parseSinceDays } from '../domain/sync-window.ts';
 import { parseGetTarget } from '../domain/get-target.ts';
 import type { GetTarget } from '../domain/get-target.ts';
 import { err, ok } from '../domain/result.ts';
@@ -46,6 +46,8 @@ export type Options = {
   // of `decant --mailbox --help`, where the alternative is a sync nobody meant to start.
   readonly help: boolean;
   readonly since?: string;
+  // How many days back from today the run reaches, kept as a count so the window moves each day.
+  readonly sinceDays?: number;
   // An update that finished less than this many minutes ago makes this one do nothing.
   readonly maxAgeMinutes?: number;
   // How many days of `_runs/` folders, the change files, to keep.
@@ -121,6 +123,7 @@ const FLAGS_WITH_VALUE = new Set([
   '--concurrency',
   '--convert-timeout',
   '--since',
+  '--since-days',
   '--max-age',
   '--keep-runs',
   '--timezone',
@@ -175,6 +178,11 @@ const withSince = (options: Options, value: string): Result<Options, OptionsErro
   return since.ok ? ok({ ...options, since: since.value }) : err({ kind: 'bad-option', message: `--since expects ${SINCE_SHAPE}, got: ${value}` });
 };
 
+const withSinceDays = (options: Options, value: string): Result<Options, OptionsError> => {
+  const days = parseSinceDays(value);
+  return days.ok ? ok({ ...options, sinceDays: days.value }) : err({ kind: 'bad-option', message: `--since-days expects ${SINCE_DAYS_SHAPE}, got: ${value}` });
+};
+
 // A slash on the end names the same folder and is dropped, since every path below is joined with
 // one. A name that is only slashes is refused: it is the root of the disk, never a knowledge base.
 const withoutEndSlash = (text: string): string => (text.endsWith('/') ? withoutEndSlash(text.slice(0, -1)) : text);
@@ -217,6 +225,7 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--concurrency', withConcurrency],
   ['--convert-timeout', withConvertTimeout],
   ['--since', withSince],
+  ['--since-days', withSinceDays],
   ['--max-age', withMaxAge],
   ['--keep-runs', withKeepRuns],
   ['--timezone', withTimezone],
@@ -300,6 +309,7 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
   const commands = named.filter((token) => COMMANDS.has(token));
   if (commands.length > 1) return err({ kind: 'bad-option', message: `give only one command, not ${commands[0]} and ${commands[1]}` });
   if (options.maxAgeMinutes !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--max-age works only with update' });
+  if (options.since !== undefined && options.sinceDays !== undefined) return err({ kind: 'bad-option', message: 'give --since or --since-days, not both' });
   return options.command === 'get' ? checkedGet(options, named) : ok(options);
 };
 
@@ -334,7 +344,9 @@ export const USAGE = [
   '  --people            sync the people directory, everyone in your Teams, without the picker',
   '  --calendar          sync your Outlook calendar without showing the picker',
   '  --since <day|all>   reach back to this day, or through everything, and keep it for every later run',
-  '                      a date as YYYY-MM-DD, not a count of days: --since 2026-01-31, or --since all',
+  '                      a date as YYYY-MM-DD: --since 2026-01-31, or --since all',
+  '  --since-days <n>    reach back n days from the day of each run, and keep the count for every later run',
+  '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
   '  --keep-runs <days>  keep the change files of kb/_runs/ for this many days (default 7)',
   '  --out <folder>      write the knowledge base to this folder (default kb, or KB_ROOT)',
