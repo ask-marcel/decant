@@ -1,6 +1,20 @@
+import type { Change } from '../domain/change-row.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import { renderPlanBoard, renderPlanTaskDocument } from '../domain/plan-document.ts';
 import type { BoardRow } from '../domain/plan-document.ts';
-import { PLAN_STATE_VERSION, emptyPlanState, goneTasks, parsePlanState, planRootName, planTaskFiles, serializePlanState, withTask, withoutTask } from '../domain/plan-state.ts';
+import {
+  PLAN_STATE_VERSION,
+  emptyPlanState,
+  goneTasks,
+  parsePlanState,
+  planRootName,
+  planTaskFiles,
+  planTaskMarks,
+  serializePlanState,
+  withTask,
+  withoutTask,
+} from '../domain/plan-state.ts';
 import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
 import { byOrderHint, labelsOf, taskFingerprint } from '../domain/planner.ts';
 import type { Bucket, LabelNames, Plan, PlanTask, TaskDetails } from '../domain/planner.ts';
@@ -12,6 +26,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { PlanReader } from './ports/plan-reader.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { REPORT_FILE_NAME, writeReport } from './sync-site.ts';
@@ -19,8 +34,9 @@ import { CURSOR_FILE_NAME } from './cursor-files.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
-import { putAside } from './put-aside.ts';
+import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
+import { recordRows } from './record-rows.ts';
 
 export const PLAN_STATE_FILE = '.sync-state.json';
 
@@ -42,7 +58,15 @@ export type SyncPlanDeps = {
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
-export type SyncPlanInput = { readonly plan: Plan; readonly dryRun: boolean; readonly concurrency: number; readonly formerTitle?: string };
+// `recordChanges` takes the row of each task the run adds, changes or removes, before the state save
+// that holds the task.
+export type SyncPlanInput = {
+  readonly plan: Plan;
+  readonly dryRun: boolean;
+  readonly concurrency: number;
+  readonly formerTitle?: string;
+  readonly recordChanges?: RecordChanges;
+};
 
 export type SyncPlan = (input: SyncPlanInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -158,10 +182,21 @@ const labelNamesOf = async (deps: SyncPlanDeps, plan: Plan): Promise<LabelNames>
 // Who a task is assigned to and what its labels are called, both looked up apart from the card.
 type Names = { readonly people: ReadonlyMap<string, string>; readonly labels: LabelNames };
 
-type Done = { readonly apply: (state: PlanState) => PlanState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = {
+  readonly apply: (state: PlanState) => PlanState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
+};
 
-const moveAside = async (deps: SyncPlanDeps, roots: Roots, output: string, what: string): Promise<void> => {
-  for (const missed of await putAside(deps, [output])) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+const itemOf = (deps: SyncPlanDeps, input: SyncPlanInput, id: string): ItemOf => ({ sourceKind: 'plan', source: input.plan.title, key: id, kbRoot: deps.kbRoot });
+
+// The note put aside, and where it went under the archive when it went there.
+const moveAside = async (deps: SyncPlanDeps, output: string, what: string): Promise<string | undefined> => {
+  const aside = await setAside(deps, [output]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+  return aside.moved[0]?.to;
 };
 
 type Writing = { readonly read: Read; readonly planned: PlannedTask };
@@ -170,7 +205,7 @@ type DetailedWriting = { readonly read: DetailedRead; readonly planned: PlannedT
 
 const hasDetails = (entry: Writing): entry is DetailedWriting => entry.read.details !== undefined;
 
-const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, state: PlanState, names: Names, entry: DetailedWriting): Promise<Done> => {
+const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanState, names: Names, entry: DetailedWriting): Promise<Done> => {
   const { read, planned } = entry;
   const labels = labelsOf(read.task, names.labels);
   const page = renderPlanTaskDocument({
@@ -193,14 +228,31 @@ const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, 
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
   }
   const before = state.tasks[id];
-  if (before !== undefined && before.file !== planned.file) await moveAside(deps, roots, before.file, 'supersede');
-  const record: TaskRecord = { file: planned.file, fingerprint, title: read.task.title };
-  return { apply: (carried) => ({ ...withTask(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {} };
+  const archived = before !== undefined && before.file !== planned.file ? await moveAside(deps, before.file, 'supersede') : undefined;
+  const record: TaskRecord = { file: planned.file, fingerprint, title: read.task.title, marks: planTaskMarks(read.task, read.details, labels) };
+  // Planner gives no time for a change to a task.
+  const row = writtenChange({
+    item: itemOf(deps, input, id),
+    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint, marks: before.marks },
+    after: { file: planned.file, version: fingerprint, marks: record.marks },
+    archived,
+  });
+  return {
+    apply: (carried) => ({ ...withTask(carried, id, record), retry: clearAttempt(carried.retry, id) }),
+    counted: { converted: 1 },
+    notes: {},
+    rows: row === undefined ? [] : [row],
+  };
 };
 
-const archiveGone = async (deps: SyncPlanDeps, roots: Roots, gone: { readonly id: string; readonly record: TaskRecord }): Promise<Done> => {
-  await moveAside(deps, roots, gone.record.file, 'archive');
-  return { apply: (carried) => withoutTask(carried, gone.id), counted: { archived: 1 }, notes: { archived: [{ path: gone.record.title, reason: 'no longer in the plan' }] } };
+const archiveGone = async (deps: SyncPlanDeps, input: SyncPlanInput, gone: { readonly id: string; readonly record: TaskRecord }): Promise<Done> => {
+  const archived = await moveAside(deps, gone.record.file, 'archive');
+  return {
+    apply: (carried) => withoutTask(carried, gone.id),
+    counted: { archived: 1 },
+    notes: { archived: [{ path: gone.record.title, reason: 'no longer in the plan' }] },
+    rows: [removedChange(itemOf(deps, input, gone.id), gone.record.file, archived)],
+  };
 };
 
 const counted = (summary: RunSummary, results: ReadonlyArray<Done>): RunSummary =>
@@ -220,27 +272,34 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PlanState };
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PlanState; readonly rows: ReadonlyArray<Change> };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-const save = async (deps: SyncPlanDeps, roots: Roots, state: PlanState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${roots.root}/${PLAN_STATE_FILE}`, serializePlanState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
+const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(`${roots.root}/${PLAN_STATE_FILE}`, serializePlanState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
-// A task is owed when the card or the details moved, or when its page belongs somewhere else now,
-// which a bucket renamed does without touching the card, unless it ran out of tries on this version.
+// A task is owed when the card or the details moved, when its page belongs somewhere else now, which
+// a bucket renamed does without touching the card, or when its page has no ids yet, unless it ran out
+// of tries on this version.
 // A task whose details could not be read is counted apart, before any page is written.
 const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNames): ReadonlyArray<DetailedWriting> =>
   entries.filter(hasDetails).filter(({ read, planned }) => {
     const record = state.tasks[read.task.id];
     const fingerprint = taskFingerprint(read.task, read.details, labelsOf(read.task, labels));
-    return (record === undefined || record.fingerprint !== fingerprint || record.file !== planned.file) && !isGivenUp(state.retry?.[read.task.id], fingerprint);
+    const stale = record === undefined || record.fingerprint !== fingerprint || record.file !== planned.file;
+    return stale && !isGivenUp(state.retry?.[read.task.id], fingerprint);
   });
 
 const writePages = async (
@@ -254,11 +313,11 @@ const writePages = async (
   let progressing = carried;
   for (let at = 0; at < work.length; at += input.concurrency) {
     const window = work.slice(at, at + input.concurrency);
-    const results = await Promise.all(window.map((entry) => writeOne(deps, input, roots, progressing.state, names, entry)));
+    const results = await Promise.all(window.map((entry) => writeOne(deps, input, progressing.state, names, entry)));
     for (const entry of window) deps.progress.step(entry.read.task.title);
-    progressing = fold(progressing, results);
-    const saved = await save(deps, roots, progressing.state);
+    const saved = await save(deps, input, roots, fold(progressing, results));
     if (!saved.ok) return saved;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -295,7 +354,7 @@ const listed = async (deps: SyncPlanDeps, plan: Plan): Promise<Result<Listed, St
 };
 
 const finish = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, before: PlanState, done: Progressing): Promise<Result<SourceRun, StepError>> => {
-  const saved = await save(deps, roots, done.state);
+  const saved = await save(deps, input, roots, done);
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, roots.root, input.plan.title, done.summary, notes);
@@ -311,7 +370,7 @@ const triedDetails = (state: PlanState, entries: ReadonlyArray<Writing>): Progre
     entries.filter(hasDetails).map(({ read }) => read.task.id),
     unread
   );
-  return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry } };
+  return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
 };
 
 const boardOwed = (changed: number, state: PlanState, former: Roots | undefined): boolean => changed > 0 || state.lastRun.length === 0 || former !== undefined;
@@ -339,7 +398,7 @@ export const createSyncPlan =
     deps.progress.done();
     if (!written.ok) return written;
     const gone = goneTasks(state, plan.value.tasks);
-    const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, roots, entry))));
+    const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, input, entry))));
     // A task the plan no longer holds leaves the ledger too: given up on, it would be named in every report.
     const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(plan.value.tasks.map((task) => task.id))) } };
     // A task whose details failed this run still has its card, and the board is drawn again with it; a

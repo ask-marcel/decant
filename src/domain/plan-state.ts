@@ -1,7 +1,9 @@
+import { contentMark, parseMarks } from './item-change.ts';
+import type { Marks } from './item-change.ts';
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
-import type { Bucket, Plan, PlanTask } from './planner.ts';
+import type { Bucket, Plan, PlanTask, TaskDetails } from './planner.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { parseAttempts } from './retry-ledger.ts';
@@ -13,8 +15,18 @@ export const PLAN_STATE_VERSION = 1;
 export const planRootName = (title: string): SafeRelPath => safeRelPath([CATEGORY_FOLDER.plan, title]);
 
 // One task already written: the file, the fingerprint of the card and its details it was made
-// from, and the title left to call it by once the plan no longer has it.
-export type TaskRecord = { readonly file: string; readonly fingerprint: string; readonly title: string };
+// from, and the title left to call it by once the plan no longer has it. `marks` are what a change
+// row compares; a task written before the rows has none, and its note has no ids yet.
+export type TaskRecord = { readonly file: string; readonly fingerprint: string; readonly title: string; readonly marks?: Marks };
+
+// What a change row of a task compares: its progress, its due day, its bucket, and the rest of what
+// its note shows. Its place in the order of its bucket is not on the note.
+export const planTaskMarks = (task: PlanTask, details: TaskDetails, labels: ReadonlyArray<string>): Marks => ({
+  status: String(task.percentComplete),
+  due: task.due,
+  bucket: task.bucketId,
+  content: contentMark([task.title, task.priority, task.start, task.assigneeIds, labels, task.createdBy, details.description, details.checklist, details.references]),
+});
 
 // The plan travels whole in its own state, so `update` can reach it without listing every plan
 // again, the way a notebook does.
@@ -48,11 +60,15 @@ const readString = (record: Record<string, unknown>, key: string): string | unde
   return typeof value === 'string' ? value : undefined;
 };
 
-const recordOf = (entry: Record<string, unknown>): TaskRecord => ({
-  file: readString(entry, 'file') ?? '',
-  fingerprint: readString(entry, 'fingerprint') ?? '',
-  title: readString(entry, 'title') ?? '',
-});
+const recordOf = (entry: Record<string, unknown>): TaskRecord => {
+  const marks = parseMarks(entry['marks']);
+  return {
+    file: readString(entry, 'file') ?? '',
+    fingerprint: readString(entry, 'fingerprint') ?? '',
+    title: readString(entry, 'title') ?? '',
+    ...(marks === undefined ? {} : { marks }),
+  };
+};
 
 const tasksOf = (raw: unknown): Readonly<Record<string, TaskRecord>> => {
   if (!isRecord(raw)) return {};
