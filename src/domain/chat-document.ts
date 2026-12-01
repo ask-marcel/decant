@@ -24,8 +24,8 @@ export const byDay = (messages: ReadonlyArray<ChatMessage>, zone: string): Reado
   return [...days.entries()].toSorted(([left], [right]) => compareText(left, right)).map(([day, held]) => ({ day, messages: held }));
 };
 
-// A pasted picture once it is a file: where the note links to, and what OCR read in it, if it read.
-export type PictureLink = { readonly link: string; readonly text?: string };
+// A pasted picture once it is a file: where the note links to.
+export type PictureLink = { readonly link: string };
 
 // A file a message shared, as the note names it: linked to its card when it has one, with what
 // became of it when it did not arrive whole.
@@ -72,20 +72,6 @@ const pictureText = (picture: PictureLink | undefined): string => (picture === u
 const withPictures = (noted: NotedMessage): string =>
   Array.from({ length: noted.message.pictures }, (_, at) => at).reduce((text, at) => text.replaceAll(pictureMarker(at), pictureText(noted.pictures[at])), noted.message.text);
 
-const quoted = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => `> ${line}`.trimEnd())
-    .join('\n');
-
-// What OCR read goes under the message, not at the picture: a picture can stand in the middle of a
-// sentence, and a quote there would cut the sentence in two.
-const readings = (noted: NotedMessage): ReadonlyArray<string> =>
-  noted.pictures.flatMap((picture, at) => {
-    const text = picture?.text ?? '';
-    return text.length === 0 ? [] : [[`Text in picture ${at + 1}:`, quoted(text)].join('\n\n')];
-  });
-
 // Link text ends at an unpaired bracket, and a file name can hold one.
 const linkText = (name: string): string => name.replaceAll(/[[\]]/g, (bracket) => `\\${bracket}`);
 
@@ -102,7 +88,7 @@ const heading = (message: ChatMessage, zone: string): string => `### ${timeIn(me
 const messageBlock = (noted: NotedMessage, zone: string): string => {
   const text = withPictures(noted);
   const files = noted.files.map(fileLine).join('\n');
-  return [heading(noted.message, zone), text, ...readings(noted), files].filter((part) => part.length > 0).join('\n\n');
+  return [heading(noted.message, zone), text, files].filter((part) => part.length > 0).join('\n\n');
 };
 
 // One day of one chat: who was in it, then each message under the hour it was written and who wrote

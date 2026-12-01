@@ -34,7 +34,7 @@ describe('one day of a chat as a note', () => {
   it('says which chat and who is in it, then gives each message under its hour and its writer, with its file and its picture', () => {
     const second = noted(
       { id: '1794536430123', author: 'Li Wei', sent: '2026-11-13T02:20:30.1230000Z', text: `Look: ${pictureMarker(0)}`, pictures: 1, webUrl: '' },
-      { pictures: [{ link: '2026-11-13/_inline/1794536430123-1.png', text: 'Total 42\n\nMargin 7' }] }
+      { pictures: [{ link: '2026-11-13/_inline/1794536430123-1.png' }] }
     );
     const first = noted({}, { files: [{ name: 'Budget.xlsx', link: '2026-11-13/_linked/Budget.xlsx.md' }] });
 
@@ -63,12 +63,6 @@ describe('one day of a chat as a note', () => {
         '### 10:20 · Li Wei',
         '',
         'Look: ![picture](2026-11-13/_inline/1794536430123-1.png)',
-        '',
-        'Text in picture 1:',
-        '',
-        '> Total 42',
-        '>',
-        '> Margin 7',
         '',
       ].join('\n')
     );
@@ -102,13 +96,12 @@ describe('one day of a chat as a note', () => {
     );
   });
 
-  it('a picture that could not be saved says so in its place, each time the message shows it, and one OCR read nothing in has no reading', () => {
+  it('a picture that could not be saved says so in its place, each time the message shows it', () => {
     const text = `${pictureMarker(0)} then ${pictureMarker(1)} and ${pictureMarker(0)} again`;
 
-    const rendered = renderDayNote(note({ messages: [noted({ text, pictures: 2 }, { pictures: [undefined, { link: 'a b.png', text: '' }] })] }));
+    const rendered = renderDayNote(note({ messages: [noted({ text, pictures: 2 }, { pictures: [undefined, { link: 'a b.png' }] })] }));
 
     expect(rendered).toContain('\\[picture not saved\\] then ![picture](<a b.png>) and \\[picture not saved\\] again\n');
-    expect(rendered).not.toContain('Text in picture');
   });
 
   it('a message that carried no time is filed at an hour nobody lived, not left out', () => {
