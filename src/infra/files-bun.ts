@@ -10,14 +10,18 @@ import { formatError } from '../domain/utilities/format-error.ts';
 import type { Files, FilesError } from '../use-cases/ports/files.ts';
 
 // Windows answers a path that is too long with `ENOENT: no such file or directory`, which sends the
-// reader looking for a folder that was never missing, so the length is said beside it.
+// reader looking for a folder that was never missing, so the length is said beside it. The length is
+// the one of the path Windows refused, as it was written: Windows counts a short folder name such as
+// `VINCEN~1` as written, and does not count the long name.
 const lengthNote = (path: string, platform: string): string => {
   const length = resolve(path).length;
   return platform === 'win32' && length > WINDOWS_PATH_LIMIT ? ` (the path has ${length} characters, and Windows accepts at most ${WINDOWS_PATH_LIMIT})` : '';
 };
 
-const writeFailed = (path: string, error: unknown, platform: string): Result<never, FilesError> =>
-  err({ kind: 'write-failed', path, message: `${formatError(error)}${lengthNote(path, platform)}` });
+// `refused` is the path the failed call was given: for a write, the file beside the path, which is
+// longer than the path.
+const writeFailed = (path: string, error: unknown, platform: string, refused = path): Result<never, FilesError> =>
+  err({ kind: 'write-failed', path, message: `${formatError(error)}${lengthNote(refused, platform)}` });
 
 const readTextAt = async (path: string): Promise<Result<string, FilesError>> => {
   const file = Bun.file(path);
@@ -90,7 +94,7 @@ const write = async (io: Renaming, path: string, contents: string | Uint8Array, 
     await Bun.file(beside)
       .delete()
       .catch(() => undefined);
-    return writeFailed(path, error, platform);
+    return writeFailed(path, error, platform, beside);
   }
 };
 
