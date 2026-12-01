@@ -226,7 +226,7 @@ const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Re
 
 const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('calendar.started', {});
-  const summary = await deps.syncCalendar({ concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since) });
+  const summary = await deps.syncCalendar({ concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(CALENDAR_NAME, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -418,7 +418,7 @@ const syncTheLists = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRe
 
 const syncThePlan = async (deps: RunSyncDeps, input: RunSyncInput, plan: Plan, formerTitle?: string): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('plan.started', { plan: plan.id });
-  const summary = await deps.syncPlan({ plan, concurrency: input.concurrency, dryRun: input.dryRun, formerTitle });
+  const summary = await deps.syncPlan({ plan, concurrency: input.concurrency, dryRun: input.dryRun, formerTitle, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(plan.title, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -689,7 +689,7 @@ const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: Group
 
 const syncTheTodoList = async (deps: RunSyncDeps, input: RunSyncInput, list: TodoList): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('todo.started', { list: list.id });
-  const summary = await deps.syncTodo({ list, dryRun: input.dryRun, concurrency: input.concurrency });
+  const summary = await deps.syncTodo({ list, dryRun: input.dryRun, concurrency: input.concurrency, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(list.name, summary.value.summary, input.dryRun));
   return summary;
 };
