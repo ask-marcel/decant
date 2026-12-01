@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { basename } from 'node:path';
 import type { CalendarEvent } from '../domain/calendar-event.ts';
-import { emptyCalendarState, serializeCalendarState, withCursor, withEvent } from '../domain/calendar-state.ts';
+import { emptyCalendarState, eventMarks, serializeCalendarState, withCursor, withEvent } from '../domain/calendar-state.ts';
 import type { CalendarState, EventRecord } from '../domain/calendar-state.ts';
 import { freeSegment } from '../domain/kb-path.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
@@ -127,6 +127,7 @@ describe('syncing the calendar', () => {
       lastModified: STANDUP.lastModified,
       subject: 'Standup',
       outputs: [`${ROOT}/2026-09-10/Standup.md`],
+      marks: eventMarks(STANDUP),
     });
     const done = await run({ reader: { changes: [{ id: 'a', removed: false }] }, files: { texts: { [STATE_PATH]: serializeCalendarState(state) } } });
 
@@ -141,6 +142,7 @@ describe('syncing the calendar', () => {
       lastModified: STANDUP.lastModified,
       subject: 'Standup',
       outputs: [`${ROOT}/2026-09-10/Standup.md`],
+      marks: eventMarks(STANDUP),
     });
     const done = await run({ reader: { changes: [{ id: 'b', removed: false }] }, files: { texts: { [STATE_PATH]: serializeCalendarState(state) } } });
 
@@ -448,6 +450,7 @@ describe('syncing the calendar', () => {
       lastModified: OFFSITE.lastModified,
       subject: 'Offsite planning',
       outputs: [`${ROOT}/2026-09-12/Offsite planning.md`],
+      marks: eventMarks(OFFSITE),
     };
     const state = withEvent({ ...withCursor(emptyCalendarState(), 'https://graph/delta?token=1'), since: '2026-09-11' }, 'a', filed);
 
@@ -822,6 +825,7 @@ describe('linking a series and its exceptions', () => {
     subject: from.subject,
     outputs: [file],
     ...(series === undefined ? {} : { series }),
+    marks: eventMarks(from),
   });
   const seeded = (state: CalendarState): FilesFakeSeed => ({ texts: { [STATE_PATH]: serializeCalendarState(state) } });
 

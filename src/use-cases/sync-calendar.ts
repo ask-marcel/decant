@@ -502,11 +502,12 @@ const relinkable = (input: SyncCalendarInput, before: CalendarState, state: Cale
 // The notes the state moved on from, in this run or one before: a series that gained or lost an
 // exception, an exception whose series was written or refiled after it. Each is read again and written
 // with its links in the same run. A relink that moves a note leaves the notes that link to it stale
-// until the next run, and a note left out here keeps its stale link.
+// until the next run, and a note left out here keeps its stale link. A note written before the ids is
+// read again the same way, one time.
 const relinked = async (deps: SyncCalendarDeps, input: SyncCalendarInput, before: CalendarState, carried: Progressing): Promise<Result<Progressing, StepError>> => {
   const stale = new Set(staleSeriesLinks(carried.state));
   const relink = Object.entries(carried.state.events)
-    .filter(([id, record]) => stale.has(id) && relinkable(input, before, carried.state, id, record))
+    .filter(([id, record]) => (stale.has(id) || record.marks === undefined) && relinkable(input, before, carried.state, id, record))
     .map(([id]) => id);
   if (relink.length === 0) return ok(carried);
   deps.progress.start(relink.length, CALENDAR_NAME);

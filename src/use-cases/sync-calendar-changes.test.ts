@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { CalendarEvent } from '../domain/calendar-event.ts';
+import { emptyCalendarState, serializeCalendarState, withCursor, withEvent } from '../domain/calendar-state.ts';
 import type { Change } from '../domain/change-row.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -141,6 +142,23 @@ describe('the change rows of the calendar', () => {
     expect(rows.map((row) => [row.kind, row.what])).toEqual([['updated', ['content']]]);
   });
 
+  it('an event deleted from the calendar gives a removed row with the note it had and where that note went in the archive', async () => {
+    const rows = await rowsAfter({ changed: [event()] }, { changed: [], removed: ['a'] });
+
+    expect(rows).toEqual([
+      { sourceKind: 'calendar', source: 'Calendar', key: 'a', kind: 'removed', what: [], who: 'unknown', path: NOTE, archivePath: `_archive/2026-09-12/${NOTE}` },
+    ]);
+  });
+
+  it('a series whose note is written again only to link a new exception gives no row, and the exception gives its own', async () => {
+    const series = event({ id: 's', subject: 'Weekly sync', kind: 'seriesMaster', recurrence: 'every week on Monday' });
+    const exception = event({ id: 'x', subject: 'Weekly sync', kind: 'exception', seriesMasterId: 's', start: '2026-09-14T09:00:00Z', end: '2026-09-14T10:00:00Z' });
+
+    const rows = await rowsAfter({ changed: [series] }, { changed: [exception] });
+
+    expect(rows.map((row) => [row.key, row.kind])).toEqual([['x', 'added']]);
+  });
+
   it('a run where the calendar did not change gives no row', async () => {
     const files = createFilesFake();
     await sync(files, { changed: [event()] }, { at: '2026-09-11T14:00:00Z' });
@@ -169,5 +187,35 @@ describe('the change rows of the calendar', () => {
 
     expect(outcome).toEqual({ ok: false, error: refused });
     expect(files.written.has(STATE_PATH)).toBe(false);
+  });
+
+  it('a store written before the ids reads each event again one time, writes its ids in the note and gives no row, and the run after it reads nothing', async () => {
+    const before = withCursor(
+      withEvent(emptyCalendarState(), 'a', { file: `kb/${NOTE}`, lastModified: '2026-09-01T10:00:00Z', subject: 'Offsite planning', outputs: [`kb/${NOTE}`] }),
+      'https://graph/delta?token=old'
+    );
+    const files = createFilesFake({ texts: { [STATE_PATH]: serializeCalendarState(before), [`kb/${NOTE}`]: '# Offsite planning\n' } });
+    const seen = recorder(files);
+    const first = createCalendarReaderFake({ changes: [], deltaLink: 'https://graph/delta?token=next', events: { a: event() } });
+    const second = createCalendarReaderFake({ changes: [], deltaLink: 'https://graph/delta?token=next', events: { a: event() } });
+
+    await sync(files, { changed: [] }, { record: seen.record, reader: first });
+    await sync(files, { changed: [] }, { record: seen.record, reader: second, at: '2026-09-13T14:00:00Z' });
+
+    expect(seen.rows).toStrictEqual([]);
+    expect(first.calls).toContain('event:a');
+    expect(second.calls.filter((call) => call.startsWith('event:'))).toStrictEqual([]);
+    expect(files.written.get(`kb/${NOTE}`)).toContain('event_id: a\n');
+  });
+
+  it('the note of a series and the note of its exception both name the series by the id of its master', async () => {
+    const files = createFilesFake();
+    const series = event({ id: 's', subject: 'Weekly sync', kind: 'seriesMaster', recurrence: 'every week on Monday' });
+    const exception = event({ id: 'x', subject: 'Moved sync', kind: 'exception', seriesMasterId: 's', start: '2026-09-14T09:00:00Z', end: '2026-09-14T10:00:00Z' });
+
+    await sync(files, { changed: [series, exception] });
+
+    expect(files.written.get('kb/Calendar/2026-09-12/Weekly sync.md')).toContain('event_id: s\nseries_id: s\n');
+    expect(files.written.get('kb/Calendar/2026-09-14/Moved sync.md')).toContain('event_id: x\nseries_id: s\n');
   });
 });
