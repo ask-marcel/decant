@@ -36,7 +36,7 @@ export type LinkedFile = {
 // group inbox differ in how their threads are FOUND and not at all in how one is READ: both answer
 // with the messages, a rendering of each, and whatever they carried. Named for the job rather than
 // for the mailbox, so a group reader can satisfy it and the vault keeps one rendering path instead
-// of growing a second copy of cards, attachments, images and OCR per source.
+// of growing a second copy of cards, attachments and images per source.
 export type ThreadReader = {
   readonly conversation: (conversationId: string) => Promise<Result<ReadonlyArray<MailMessage>, MailReaderError>>;
   readonly messageMarkdown: (messageId: string) => Promise<Result<string, MailReaderError>>;

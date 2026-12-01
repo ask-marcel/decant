@@ -360,9 +360,9 @@ describe('writing one conversation as one file', () => {
     expect(files.written.get(THREAD_FILE)).not.toContain('Nina Alder');
   });
 
-  // A picture read with no words, too small to be read, or met while OCR is off is as stored as one
-  // with words: taken for new, it was fetched and written again by each thread that showed it, under
-  // each name it came by, and a mailbox held one copy of a logo per name.
+  // A picture stored once is stored for every thread: taken for new, it was fetched and written again
+  // by each thread that showed it, under each name it came by, and a mailbox held one copy of a logo
+  // per name.
   const renamed = [{ id: 'sig', name: 'image001.png', contentType: 'image/png', size: 64 * 1024, isInline: true, contentId: 'image001.png@01DC1234' }];
   const showingRenamed = { ...showing, bodies: { m1: '\\[inline image: image001.png\\]' }, attachments: { m1: renamed } };
   const storeOf = (outcome: RenderThreadOutcome | undefined): Record<string, AttachmentRecord> => (outcome?.kind === 'rendered' ? { ...outcome.thread.attachments } : {});

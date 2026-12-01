@@ -34,11 +34,10 @@ describe('stamping a converted document', () => {
     expect(stamp).toContain('original: ./Budget.xlsx');
   });
 
-  it('a photo records the image beside it and how its text was read', () => {
-    const stamp = stampOf({ ...base, path: 'Photos/Tableau.jpg', image: './Tableau.jpg', ocr: 'paddleocr (en)' });
+  it('a photo records the image beside it', () => {
+    const stamp = stampOf({ ...base, path: 'Photos/Tableau.jpg', image: './Tableau.jpg' });
 
     expect(stamp).toContain('image: ./Tableau.jpg');
-    expect(stamp).toContain('ocr: paddleocr (en)');
   });
 
   it('a file converted from inside an archive records where it sat in the archive', () => {
