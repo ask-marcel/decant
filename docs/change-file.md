@@ -90,7 +90,7 @@ Each row has all these fields. A field with no value is `null`.
 |---|---|
 | `added` | The item is new in `kb/`. |
 | `updated` | The item changed. `what` tells what. |
-| `moved` | Only the place of the item changed: its folder at the source, or its path in `kb/`. |
+| `moved` | Only the place of the item changed: its folder or its bucket at the source, or its path in `kb/`. |
 | `removed` | The item is gone at the source. Its note went to `kb/_archive/`. |
 | `pruned` | `decant prune` deleted the item because it had no activity for N days. A caller that only follows the sources can ignore these rows. |
 
@@ -106,10 +106,13 @@ Each row has all these fields. A field with no value is `null`.
 | `importance` | The importance changed. |
 | `read` | The read state changed. |
 | `draft_body` | The text of a draft changed. |
-| `status` | The status of a task or an event changed. |
+| `status` | The status of a task or an event changed: the status of a To Do task, the progress of a Planner task, or the cancellation of an event. |
 | `due` | The due date of a task changed. |
 | `reply` | A reply to a post or a message. |
 | `content` | The content of a file, a page or an item changed. |
+| `time` | The start or the end of an event changed. |
+| `response` | My response to an event changed. |
+| `bucket` | A Planner task is in a different bucket. |
 
 A source uses only the values that apply to it. A new value goes in this table first.
 
