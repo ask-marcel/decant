@@ -5,7 +5,7 @@ import { readConfig } from './config.ts';
 // A folder on disk of exactly `length` characters, whatever the knowledge base is called.
 const folderOf = (length: number): string => `C:/Users/contoso-employee/${'k'.repeat(length - 'C:/Users/contoso-employee/'.length)}`;
 
-const input = (over: Partial<ConfigInput> = {}): ConfigInput => ({ env: {}, out: 'kb', ocrLang: 'en', interactive: false, timezone: '', machineTimezone: 'UTC', ...over });
+const input = (over: Partial<ConfigInput> = {}): ConfigInput => ({ env: {}, out: 'kb', interactive: false, timezone: '', machineTimezone: 'UTC', ...over });
 
 describe('a knowledge base folder too long for what decant writes below it', () => {
   // The deepest path decant makes from its own names is the note of a mail thread with its file

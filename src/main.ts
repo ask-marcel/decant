@@ -29,8 +29,6 @@ const run = async (): Promise<number> => {
       platform: process.platform,
       resolvePath: resolve,
       getsOne: options.value.command === 'get',
-      ocrLang: options.value.ocrLang,
-      ocr: options.value.ocr,
       interactive: options.value.command === 'sync',
       timezone: options.value.timezone,
       convertTimeoutSeconds: options.value.convertTimeoutSeconds,

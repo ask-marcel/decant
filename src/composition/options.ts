@@ -24,9 +24,7 @@ export type Options = {
   readonly driveIds: ReadonlyArray<string>;
   readonly dryRun: boolean;
   readonly maxSizeMb: number;
-  readonly ocr: boolean;
   readonly refresh: boolean;
-  readonly ocrLang: string;
   readonly concurrency: number;
   // How long one file may take to convert before it is stopped. None means the composition decides.
   readonly convertTimeoutSeconds?: number;
@@ -68,9 +66,7 @@ const DEFAULTS: Options = {
   driveIds: [],
   dryRun: false,
   maxSizeMb: 50,
-  ocr: false,
   refresh: false,
-  ocrLang: 'latin',
   concurrency: 4,
   assumeYes: false,
   mailbox: false,
@@ -83,15 +79,6 @@ const DEFAULTS: Options = {
   timezone: '',
   keepRunsDays: DEFAULT_KEEP_RUNS_DAYS,
 };
-
-// Reading the text out of images and scanned PDFs is asked for, with `--ocr` or by naming a language:
-// it needs Python and two packages a machine may not have, and an agent that reads a picture can
-// follow the link to it instead. `latin` is the model for a run that names none, since it keeps the
-// accents and the spaces between words; `auto` still settles the language image by image.
-// RapidOCR's recognizer catalogue, plus the `auto` that picks from it per image. Kept here so a
-// typo is refused at the command line: an unknown language reaches Python, throws once per image,
-// and turns a whole sync into "no text" notes while still reporting itself as a success.
-const OCR_LANGUAGES = ['auto', 'ch', 'ch_doc', 'en', 'arabic', 'chinese_cht', 'cyrillic', 'devanagari', 'japan', 'korean', 'ka', 'latin', 'ta', 'te', 'eslav', 'th', 'el'];
 
 // The flags that take a whole kind of source, and the kind each takes. Each takes `all` and nothing
 // else for now: a value leaves room for names later, where a bare flag would not.
@@ -119,7 +106,6 @@ const FLAGS_WITH_VALUE = new Set([
   ...WHOLE_FLAGS.keys(),
   '--drive-id',
   '--max-size-mb',
-  '--ocr-lang',
   '--concurrency',
   '--convert-timeout',
   '--since',
@@ -130,12 +116,7 @@ const FLAGS_WITH_VALUE = new Set([
   '--out',
 ]);
 
-const withOcrLang = (options: Options, value: string): Result<Options, OptionsError> =>
-  OCR_LANGUAGES.includes(value)
-    ? ok({ ...options, ocr: true, ocrLang: value })
-    : err({ kind: 'bad-option', message: `--ocr-lang expects one of ${OCR_LANGUAGES.join(', ')}, got: ${value}` });
-
-// Refused here rather than at the first message, the way an OCR language is. A tenant reports its
+// Refused here rather than at the first message. A tenant reports its
 // zone in Windows spelling ("China Standard Time") unless it is set to IANA, and that spelling
 // names no zone: a run that took it would file every thread under a day counted in UTC.
 const withTimezone = (options: Options, value: string): Result<Options, OptionsError> =>
@@ -228,7 +209,6 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--chats', withChats],
   ...[...WHOLE_FLAGS].map(([flag, kind]) => withWhole(flag, kind)),
   ['--drive-id', (options, value) => ok({ ...options, driveIds: [...options.driveIds, value] })],
-  ['--ocr-lang', withOcrLang],
   ['--concurrency', withConcurrency],
   ['--convert-timeout', withConvertTimeout],
   ['--since', withSince],
@@ -244,8 +224,6 @@ const withValue = (options: Options, flag: string, value: string): Result<Option
 // What each flag that takes no value sets, one row a flag and one for each short form.
 const FLAGS: ReadonlyMap<string, Partial<Options>> = new Map<string, Partial<Options>>([
   ['--dry-run', { dryRun: true }],
-  ['--ocr', { ocr: true }],
-  ['--no-ocr', { ocr: false }],
   ['--refresh', { refresh: true }],
   ['--mailbox', { mailbox: true }],
   ['--people', { people: true }],
@@ -301,7 +279,7 @@ const namesSource = (options: Options): boolean =>
 
 // The flags that `get` uses: the folder of the note, and the conversion of the one file. Find the
 // flags by their names, not by their values, because `--concurrency 4` gives the default value.
-const GET_FLAGS: ReadonlySet<string> = new Set(['--out', '--max-size-mb', '--ocr', '--no-ocr', '--ocr-lang', '--convert-timeout', '--help', '-h']);
+const GET_FLAGS: ReadonlySet<string> = new Set(['--out', '--max-size-mb', '--convert-timeout', '--help', '-h']);
 
 // With no address, a request for help still wins: `decant get --help` asks for the usage.
 const checkedGet = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
@@ -338,7 +316,6 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
 export const USAGE = [
   'Usage: decant [update] [options]',
   '       decant get <address or id> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
-  '                  [--ocr | --no-ocr] [--ocr-lang <code>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
@@ -362,8 +339,6 @@ export const USAGE = [
   '  --concurrency <n>   how many items to convert at once (default 4)',
   '  --convert-timeout <seconds>',
   '                      stop the conversion of one file after this time, and try it again next run (default 120)',
-  '  --ocr               read the text out of images and scanned PDFs (needs Python 3 with rapidocr and onnxruntime)',
-  '  --no-ocr            do not read the text out of images and scanned PDFs in this run',
   '  --group-id <id>     sync one group inbox, by its id or its address, without the picker',
   '  --todo-list <name>  sync one To Do list, by its name or its id, without the picker',
   '  --team <name>       sync every channel of one Team, by its name or its id, without the picker',
@@ -383,7 +358,6 @@ export const USAGE = [
   '  --chats all         sync every Teams chat: one-to-one, group and meeting chats',
   '                      source flags combine: decant --teams all --sites all --mailbox syncs all three',
   '  --refresh           list the sites afresh instead of showing the ones last seen',
-  '  --ocr-lang <code>   turn --ocr on with this language (default latin; auto chooses for each image)',
   '  --timezone <zone>   IANA zone the knowledge base counts its days in, and keep it for every later run',
   "                      (default the zone an earlier run kept, else this machine's)",
   '  --yes, -y           take the saved choices instead of asking',

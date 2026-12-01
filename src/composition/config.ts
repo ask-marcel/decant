@@ -9,8 +9,6 @@ export type Config = {
   // Why the knowledge base folder is refused: on Windows, a folder too long for the paths decant
   // writes below it. Absent when the folder is accepted.
   readonly rootRefusal?: string;
-  readonly ocrLang: string;
-  readonly ocr: boolean;
   readonly interactive: boolean;
   readonly timezone: string;
   // How long one file may take to convert before it is stopped.
@@ -29,8 +27,6 @@ export type ConfigInput = {
   // A `decant get`: it writes one note, and a write that Windows refuses says the path and its
   // length, so its folder is not refused at the start.
   readonly getsOne?: boolean;
-  readonly ocrLang: string;
-  readonly ocr?: boolean;
   readonly interactive: boolean;
   // What `--timezone` asked for, empty when it asked for nothing, the zone the knowledge base keeps,
   // and the zone this machine keeps. They arrive as parameters so nothing here reads the clock, the
@@ -93,8 +89,6 @@ export const readConfig = (input: ConfigInput): Config => {
     kbRoot,
     pathBudget: pathBudgetFor(kbRoot, input.resolvePath),
     rootRefusal: rootRefusalFor(kbRoot, input),
-    ocrLang: input.ocrLang,
-    ocr: input.ocr ?? false,
     interactive: input.interactive,
     timezone: input.timezone === '' ? (input.storedTimezone ?? input.machineTimezone) : input.timezone,
     convertTimeoutSeconds: input.convertTimeoutSeconds ?? CONVERT_TIMEOUT_SECONDS,
