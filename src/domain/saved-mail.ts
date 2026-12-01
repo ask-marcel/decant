@@ -12,9 +12,8 @@ import { linkDestination } from './markdown-link.ts';
 const CID = /\[cid:([^\]]+)\]/g;
 
 // `name` is the file itself; `opens` is what a reader should be sent to, which is the reading of it
-// when the converter made one and the file when it did not. `read` is what was got off a picture,
-// which the library will not convert and only OCR can answer for.
-export type CarriedPart = { readonly name: string; readonly opens: string; readonly picture: boolean; readonly read?: string };
+// when the converter made one and the file when it did not.
+export type CarriedPart = { readonly name: string; readonly opens: string; readonly picture: boolean };
 
 const LIST_MARKER = '**Carried by this message:**';
 
@@ -27,12 +26,12 @@ export const savedMailBody = (text: string, parts: ReadonlyArray<CarriedPart>): 
     const part = parts.find((candidate) => candidate.name === label);
     if (part === undefined) return marker;
     shown.add(part.name);
-    return showPicture(part.name, part.name, part.read);
+    return showPicture(part.name, part.name);
   });
   const rest = parts.filter((part) => !shown.has(part.name));
   // A picture nothing pointed at is still shown, after the text, exactly as a thread shows one whose
   // placeholder the conversion lost. Only what is not a picture belongs in an inventory.
-  const appended = rest.filter((part) => part.picture).map((part) => showPicture(part.name, part.name, part.read));
+  const appended = rest.filter((part) => part.picture).map((part) => showPicture(part.name, part.name));
   const listed = rest.filter((part) => !part.picture).map((part) => `- [${part.name}](${linkDestination(part.opens)})`);
   const inventory = listed.length === 0 ? '' : [LIST_MARKER, ...listed].join('\n');
   return [body.trim(), ...appended, inventory].filter((block) => block.length > 0).join('\n\n');

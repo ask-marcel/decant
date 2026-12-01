@@ -133,15 +133,6 @@ export const picturesInText = (name: string): boolean => {
   return extension !== undefined && PICTURES_IN_TEXT.has(extension);
 };
 
-// A picture small enough to be chrome is not worth reading. Measured across one vault: everything
-// OCR found real text in was 64 KB or more, a table screenshot at 104 KB and a signature block at
-// 64 KB; everything below ten was a logo, and what came back was `pe` from one logo and
-// `AOOWE` from another. A reading like that is worse than none, since it reads as text
-// somebody wrote, and each one costs a pass at some twenty seconds on a cold cache.
-const WORTH_READING = 10 * 1024;
-
-export const worthReading = (bytes: number): boolean => bytes > WORTH_READING;
-
 // Office writes `~$Name.xlsx` beside `Name.xlsx` for as long as the workbook is open, holding the
 // editor's name rather than the document. It carries the document's extension and none of its
 // content, so the prefix has to be read before the extension is: routed as a workbook it reaches the
