@@ -448,19 +448,18 @@ describe('converting one document out of a library', () => {
     expect(written).not.toContain('## Images');
   });
 
-  it('a scanned PDF has its pages read by OCR when it carries no text layer', async () => {
+  // Pinned whole: the note, then a bare link to each page, with no text under it.
+  it('a scanned PDF keeps the picture of each page beside its note and links it, when it carries no text layer', async () => {
     const { files, progress } = await run(
       { name: 'Scan.pdf', path: 'Scan.pdf' },
-      {
-        reader: { markdown: { '01ABC': '' }, images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] } },
-        ocr: { texts: { 'kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png': 'Invoice total 1200 EUR' } },
-      }
+      { reader: { markdown: { '01ABC': '' }, images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] } } }
     );
     const written = files.written.get('kb/Espace Contoso/Documents/Scan.pdf.md') ?? '';
 
-    expect(written).toContain('Invoice total 1200 EUR');
+    expect(written).toEndWith('\n\n## Images\n\n![image-01.png](./Scan.pdf.media/image-01.png)\n');
+    expect(written).toContain('carries no text layer');
     expect(files.binary.has('kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png')).toBe(true);
-    expect(progress.details).toContainEqual({ label: 'Scan.pdf', what: 'reading picture 1/1' });
+    expect(progress.details).toContainEqual({ label: 'Scan.pdf', what: 'saving picture 1/1' });
   });
 
   it('a scanned PDF whose page cannot be written is reported as failed, so no document claims to hold it', async () => {
@@ -475,7 +474,7 @@ describe('converting one document out of a library', () => {
     expect(outcome).toEqual({ kind: 'failed', reason: 'write-failed: cannot write kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png' });
   });
 
-  it('a scanned PDF the source refuses to read as text still has its pages read by OCR', async () => {
+  it('a scanned PDF the source refuses to read as text still keeps and links its pages', async () => {
     const { outcome, files } = await run(
       { name: 'Scan.pdf', path: 'Scan.pdf' },
       {
@@ -483,7 +482,6 @@ describe('converting one document out of a library', () => {
           failMarkdown: { kind: 'unrenderable', message: 'pdf has no extractable text layer' },
           images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] },
         },
-        ocr: { texts: { 'kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png': 'Invoice total 1200 EUR' } },
       }
     );
     const written = files.written.get('kb/Espace Contoso/Documents/Scan.pdf.md') ?? '';
@@ -492,7 +490,7 @@ describe('converting one document out of a library', () => {
       kind: 'converted',
       outputs: ['kb/Espace Contoso/Documents/Scan.pdf', 'kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png', 'kb/Espace Contoso/Documents/Scan.pdf.md'],
     });
-    expect(written).toContain('Invoice total 1200 EUR');
+    expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
   });
 
   it('a scanned PDF whose pages the source will not hand over is still written, with nothing standing in for its text', async () => {
@@ -530,30 +528,15 @@ describe('converting one document out of a library', () => {
     expect(written).not.toContain('ocr:');
   });
 
-  it('a PDF whose text layer is only whitespace is treated as scanned and read by OCR', async () => {
+  it('a PDF whose text layer is only whitespace is treated as scanned, with the note and its pages linked', async () => {
     const { files } = await run(
       { name: 'Scan.pdf', path: 'Scan.pdf' },
-      {
-        reader: { markdown: { '01ABC': '   ' }, images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] } },
-        ocr: { texts: { 'kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png': 'Read by OCR' } },
-      }
-    );
-
-    expect(files.written.get('kb/Espace Contoso/Documents/Scan.pdf.md') ?? '').toContain('Read by OCR');
-  });
-
-  it('a page whose OCR finds only whitespace is still linked, so a reader can look at it themselves', async () => {
-    const { files } = await run(
-      { name: 'Scan.pdf', path: 'Scan.pdf' },
-      {
-        reader: { markdown: { '01ABC': '' }, images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] } },
-        ocr: { texts: { 'kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png': '   ' } },
-      }
+      { reader: { markdown: { '01ABC': '   ' }, images: { '01ABC': [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] } } }
     );
     const written = files.written.get('kb/Espace Contoso/Documents/Scan.pdf.md') ?? '';
 
+    expect(written).toContain('carries no text layer');
     expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
-    expect(files.binary.has('kb/Espace Contoso/Documents/Scan.pdf.media/image-01.png')).toBe(true);
   });
 
   it('a photo is kept as it is, with the text read out of it beside it', async () => {
@@ -806,11 +789,11 @@ describe('saying what a conversion is doing while it does it', () => {
     const { progress } = await run({}, { reader: { markdown: { '01ABC': 'Body ![](data:image/png;base64,AQ==) and ![](data:image/png;base64,Ag==).' } } });
 
     expect(progress.details.map((entry) => entry.label)).toEqual(['Projets/Contrat.docx', 'Projets/Contrat.docx', 'Projets/Contrat.docx']);
-    expect(progress.details.map((entry) => entry.what)).toEqual(['reading the text', 'reading picture 1/2', 'reading picture 2/2']);
+    expect(progress.details.map((entry) => entry.what)).toEqual(['reading the text', 'saving picture 1/2', 'saving picture 2/2']);
   });
 
   // A workbook gives its pictures apart from its text, and the wait for them is a step of its own.
-  it('a workbook says it is taking out its pictures, and which one it is reading', async () => {
+  it('a workbook says it is taking out its pictures, and which one it is saving', async () => {
     const images = {
       '01ABC': [
         { path: 'xl/media/image1.png', bytes: new Uint8Array([1]) },
@@ -819,7 +802,7 @@ describe('saying what a conversion is doing while it does it', () => {
     };
     const { progress } = await run({ name: 'Budget.xlsx', path: 'Projets/Budget.xlsx' }, { reader: { images, markdown: { '01ABC': '| Cost |' } } });
 
-    expect(progress.details.map((entry) => entry.what)).toEqual(['taking out the pictures', 'reading picture 1/2', 'reading picture 2/2']);
+    expect(progress.details.map((entry) => entry.what)).toEqual(['taking out the pictures', 'saving picture 1/2', 'saving picture 2/2']);
   });
 
   it('a deck says it is rendering the slides, which is the wait a reader is actually in', async () => {
@@ -828,7 +811,7 @@ describe('saying what a conversion is doing while it does it', () => {
     expect(progress.details.map((entry) => entry.what)).toContain('rendering the slides');
   });
 
-  it('a scan says it is reading the pages, since OCR is the longest wait of all', async () => {
+  it('a scan says it is reading the pages, which is a wait of its own', async () => {
     const { progress } = await run({ name: 'Scan.pdf', path: 'Scan.pdf' }, { reader: { markdown: { '01ABC': '' } } });
 
     expect(progress.details.map((entry) => entry.what)).toContain('reading the pages');
@@ -850,14 +833,6 @@ describe('keeping the pictures a document embeds', () => {
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, MEDIA]);
   });
 
-  it('the text read out of an embedded picture is written under the document that held it', async () => {
-    const { files } = await run({}, { reader: { markdown: { '01ABC': ONE_PICTURE } }, ocr: { texts: { [MEDIA]: 'smartRoute\nExternal\nDB' } } });
-    const written = files.written.get(DOCUMENT) ?? '';
-
-    expect(written).toContain('## Text in the pictures');
-    expect(written).toContain('smartRoute');
-  });
-
   // Each picture takes its number, in the order of the text, and the extension of its type.
   it('the pictures of a document are numbered in the order they came, each keeping its own extension', async () => {
     const markdown = ['![](data:image/png;base64,AQ==)', '![](data:image/jpeg;base64,Ag==)', '![](data:null;base64,Aw==)'].join('\n\n');
@@ -867,17 +842,13 @@ describe('keeping the pictures a document embeds', () => {
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, `${media}/image-01.png`, `${media}/image-02.jpeg`, `${media}/image-03`]);
   });
 
-  // Pinned whole: a reader finds each picture where the document showed it, and the words in the
-  // pictures at the end, where a caption cannot break a table or a list. A picture nothing was read
-  // out of has no entry there, and a reading that failed is the same.
-  it('each picture is a link where it stood, and the text read out of it is under one heading at the end', async () => {
+  // Pinned whole: a reader finds each picture where the document showed it, and nothing after the text.
+  it('each picture is a link where it stood, and the document has no section after its text', async () => {
     const markdown = '| Site | ![Org chart](data:image/png;base64,AQ==) |\n\nThen ![](data:image/png;base64,Ag==).';
-    const read = await run({}, { reader: { markdown: { '01ABC': markdown } }, ocr: { texts: { [MEDIA]: '  Scope of work  ' } } });
-    const refused = await run({}, { reader: { markdown: { '01ABC': markdown } }, ocr: { failWith: { kind: 'failed', message: 'no reader' } } });
+    const { files } = await run({}, { reader: { markdown: { '01ABC': markdown } } });
     const body = '| Site | ![Org chart](./Contrat.docx.media/image-01.png) |\n\nThen ![image-02.png](./Contrat.docx.media/image-02.png).';
 
-    expect(read.files.written.get(DOCUMENT)).toEndWith(`---\n\n${body}\n\n## Text in the pictures\n\n[image-01.png](./Contrat.docx.media/image-01.png)\n\nScope of work\n`);
-    expect(refused.files.written.get(DOCUMENT)).toEndWith(`---\n\n${body}\n`);
+    expect(files.written.get(DOCUMENT)).toEndWith(`---\n\n${body}\n`);
   });
 
   it('a document with a hundred pictures or more numbers them wide enough to sort as numbers', async () => {
@@ -894,7 +865,6 @@ describe('keeping the pictures a document embeds', () => {
 
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT]);
     expect(files.written.get(DOCUMENT)).not.toContain('## Images');
-    expect(files.written.get(DOCUMENT)).not.toContain('## Text in the pictures');
   });
 
   it('a workbook holding no pictures gains no folder and no section', async () => {
@@ -955,12 +925,6 @@ describe('keeping the pictures a document embeds', () => {
     expect(logger.calls.some((call) => call.event === 'images.failed')).toBe(true);
   });
 
-  it('the text read out of a picture is trimmed before it goes under the picture', async () => {
-    const { files } = await run({}, { reader: { markdown: { '01ABC': ONE_PICTURE } }, ocr: { texts: { [MEDIA]: '  \n smartRoute \n  ' } } });
-
-    expect(files.written.get(DOCUMENT)).toContain(')\n\nsmartRoute\n');
-  });
-
   // The library gives the pictures in the text only when it is asked for them, as this reader does, and a
   // placeholder for each picture when not.
   const convertAsked = async (over: Partial<DriveItem>): Promise<{ outcome: ConvertOutcome; files: FilesFake; plain: ReturnType<typeof createDriveReaderFake> }> => {
@@ -1013,26 +977,14 @@ describe('keeping the pictures a document embeds', () => {
     ]);
   });
 
-  // Word keeps a pasted drawing as EMF or WMF. OCR cannot load one off Windows, and each try starts it
-  // again, so a drawing is kept and linked, and not read.
-  it('a drawing a Word document holds is kept and linked where it stood, and not given to OCR', async () => {
+  // Word keeps a pasted drawing as EMF or WMF, and a drawing is kept and linked as a photo is.
+  it('a drawing a Word document holds is kept and linked where it stood', async () => {
     const media = 'kb/Espace Contoso/Documents/Projets/Contrat.docx.media';
     const markdown = 'Chart ![](data:image/x-emf;base64,AQID) and plan ![](data:image/svg+xml;base64,BAUG)';
-    const ocr = { texts: { [`${media}/image-01.emf`]: 'Quarterly chart', [`${media}/image-02.svg`]: 'Floor plan' } };
-    const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': markdown } }, ocr });
+    const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': markdown } } });
 
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, `${media}/image-01.emf`, `${media}/image-02.svg`]);
     expect(files.written.get(DOCUMENT)).toEndWith('---\n\nChart ![image-01.emf](./Contrat.docx.media/image-01.emf) and plan ![image-02.svg](./Contrat.docx.media/image-02.svg)\n');
-  });
-
-  it('the text of each picture has an entry of its own under the heading, in the order of the text', async () => {
-    const media = 'kb/Espace Contoso/Documents/Projets/Contrat.docx.media';
-    const ocr = { texts: { [`${media}/image-01.png`]: 'One', [`${media}/image-02.png`]: 'Two' } };
-    const { files } = await run({}, { reader: { markdown: { '01ABC': 'A ![](data:image/png;base64,AQ==) B ![](data:image/png;base64,Ag==)' } }, ocr });
-
-    expect(files.written.get(DOCUMENT)).toEndWith(
-      '## Text in the pictures\n\n[image-01.png](./Contrat.docx.media/image-01.png)\n\nOne\n\n[image-02.png](./Contrat.docx.media/image-02.png)\n\nTwo\n'
-    );
   });
 
   // A workbook's picture is named for its number and the extension of its part, which can be named by a
@@ -1067,7 +1019,7 @@ describe('keeping the pictures a document embeds', () => {
     expect(outputs[101]).toEndWith('Budget.xlsx.media/image-100.png');
   });
 
-  // A picture nothing was read out of is a bare link, with no empty lines under it.
+  // Each picture is a bare link, with no text under it.
   it('the pictures of a workbook, which the library gives apart from its text, are listed under one heading at its end', async () => {
     const images = {
       '01ABC': [
@@ -1075,11 +1027,10 @@ describe('keeping the pictures a document embeds', () => {
         { path: 'xl/media/image2.png', bytes: new Uint8Array([2]) },
       ],
     };
-    const ocr = { texts: { 'kb/Espace Contoso/Documents/Projets/Budget.xlsx.media/image-02.png': 'Totals' } };
-    const { files } = await run(WORKBOOK, { reader: { images, markdown: { '01ABC': '| Cost |' } }, ocr });
+    const { files } = await run(WORKBOOK, { reader: { images, markdown: { '01ABC': '| Cost |' } } });
 
     expect(files.written.get('kb/Espace Contoso/Documents/Projets/Budget.xlsx.md')).toEndWith(
-      '| Cost |\n\n## Images\n\n![image-01.png](./Budget.xlsx.media/image-01.png)\n\n![image-02.png](./Budget.xlsx.media/image-02.png)\n\nTotals\n'
+      '| Cost |\n\n## Images\n\n![image-01.png](./Budget.xlsx.media/image-01.png)\n\n![image-02.png](./Budget.xlsx.media/image-02.png)\n'
     );
   });
 });

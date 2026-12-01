@@ -145,9 +145,9 @@ describe('keeping what was attached to a mail', () => {
     expect(written).toContain('ocr: rapidocr (latin)');
   });
 
-  // OCR reads pictures, not PDFs, so a scan is read the way a library reads one: each page taken out
-  // as a picture and read, below the note that says the file had no text layer.
-  it('a scanned PDF attachment has its pages taken out and read one by one, below the note', async () => {
+  // A scan is kept the way a library keeps one: each page taken out as a picture and linked, below the
+  // note that says the file had no text layer.
+  it('a scanned PDF attachment has its pages taken out and linked one by one, below the note', async () => {
     const pages = {
       att1: [
         { path: 'pdf_page1_Im0.png', bytes: new Uint8Array([1]) },
@@ -155,14 +155,11 @@ describe('keeping what was attached to a mail', () => {
       ],
     };
     const media = [`${FOLDER}/Scan.pdf.media/image-01.png`, `${FOLDER}/Scan.pdf.media/image-02.png`];
-    const { outcome, files } = await run(
-      { name: 'Scan.pdf' },
-      { reader: { attachmentTexts: { att1: '' }, attachmentImages: pages }, ocr: { texts: { [media[0] ?? '']: 'Invoice total 1200 EUR' } } }
-    );
+    const { outcome, files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '' }, attachmentImages: pages } });
     const written = files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '';
 
     expect(written).toContain('carries no text layer');
-    expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)\n\nInvoice total 1200 EUR');
+    expect(written).toEndWith('\n\n## Images\n\n![image-01.png](./Scan.pdf.media/image-01.png)\n\n![image-02.png](./Scan.pdf.media/image-02.png)\n');
     expect(outcome.kind === 'converted' && outcome.media).toStrictEqual(media);
     expect(outcome.kind === 'converted' && outcome.outputs).toStrictEqual([`${FOLDER}/Scan.pdf`, `${FOLDER}/Scan.pdf.md`, ...media]);
   });
@@ -295,13 +292,11 @@ describe('keeping what was attached to a mail', () => {
 
   it('the pictures a Word attachment holds are taken out of it, since it keeps no copy you can look at', async () => {
     const images = { att1: [{ path: 'word/media/image1.png', bytes: new Uint8Array([1, 2, 3]) }] };
-    const { outcome, files } = await run({}, { reader: { attachmentImages: images }, ocr: { texts: { [`${FOLDER}/Contrat.docx.media/image-01.png`]: 'smartRoute' } } });
+    const { outcome, files } = await run({}, { reader: { attachmentImages: images } });
     const written = files.written.get(`${FOLDER}/Contrat.docx.md`) ?? '';
 
     expect(files.binary.has(`${FOLDER}/Contrat.docx.media/image-01.png`)).toBe(true);
-    expect(written).toContain('## Images');
-    expect(written).toContain('![image-01.png](./Contrat.docx.media/image-01.png)');
-    expect(written).toContain('smartRoute');
+    expect(written).toEndWith('\n\n## Images\n\n![image-01.png](./Contrat.docx.media/image-01.png)\n');
     expect(outcome.kind === 'converted' && outcome.media).toEqual([`${FOLDER}/Contrat.docx.media/image-01.png`]);
   });
 

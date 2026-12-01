@@ -1,4 +1,4 @@
-import { extensionOf, planFile } from '../domain/conversion-plan.ts';
+import { extensionOf } from '../domain/conversion-plan.ts';
 import { cutDataPictures } from '../domain/data-pictures.ts';
 import { safeSegment } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
@@ -6,7 +6,6 @@ import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
-import type { Ocr } from './ports/ocr.ts';
 
 // The folder a document's own pictures sit in, named after the document so the two stay together
 // and sort side by side.
@@ -26,20 +25,24 @@ const mediaNames = (images: ReadonlyArray<EmbeddedImage>): ReadonlyArray<string>
   });
 };
 
-export type PlaceImagesDeps = { readonly files: Files; readonly ocr: Ocr };
+export type PlaceImagesDeps = { readonly files: Files };
 
 export type PlacedImages = { readonly paths: ReadonlyArray<string>; readonly section: string };
 
-// A picture is written first and read second, because the reader works on a file already on disk.
-// Text that comes back empty (or OCR being off entirely) leaves the entry as a bare link: the
-// picture is still there to open, and the markdown does not pretend to know what it shows.
+// Each picture is written to the disk and linked with no text under it: the picture is there to
+// open, and the markdown does not pretend to know what it shows.
 // Shared by a workbook in a library, a document attached to a mail and the pages of a scanned PDF, which
 // all get the pictures apart from the text: the same folder, the same names, the same section. A Word
 // document in a library gets them in its text instead, and `placeDataPictures` below puts them in the
 // same folder.
-// Reading a picture is slow enough to look like a stall, so the caller is told which one is being
-// read. A caller with nowhere to say it passes nothing.
+// A document can hold a hundred pictures, so the caller is told which one is being saved. A caller
+// with nowhere to say it passes nothing.
 export type SayWhat = (what: string) => void;
+
+const entryFor = (name: string, pictureName: string): string => {
+  const target = linkDestination(`./${name}${MEDIA_SUFFIX}/${pictureName}`);
+  return `![${pictureName}](${target})`;
+};
 
 export const placeImages = async (
   deps: PlaceImagesDeps,
@@ -53,62 +56,30 @@ export const placeImages = async (
   const paths: string[] = [];
   const entries: string[] = [];
   for (const [at, image] of images.entries()) {
-    saying(`reading picture ${at + 1}/${images.length}`);
+    saying(`saving picture ${at + 1}/${images.length}`);
     const pictureName = names[at] ?? '';
     const written = await deps.files.writeBytes(`${folder}/${pictureName}`, image.bytes);
     if (!written.ok) return written;
     paths.push(`${folder}/${pictureName}`);
-    entries.push(await entryFor(deps, folder, name, pictureName));
+    entries.push(entryFor(name, pictureName));
   }
   return ok({ paths, section: `\n\n## Images\n\n${entries.join('\n\n')}\n` });
 };
 
-// The words OCR reads in a picture on disk, or nothing when it reads none or cannot read it.
-const textOf = async (deps: PlaceImagesDeps, path: string): Promise<string> => {
-  const read = await deps.ocr.read(path);
-  return read.ok ? read.value.text.trim() : '';
-};
-
-const entryFor = async (deps: PlaceImagesDeps, folder: string, name: string, pictureName: string): Promise<string> => {
-  const text = await textOf(deps, `${folder}/${pictureName}`);
-  const caption = text.length === 0 ? '' : `\n\n${text}`;
-  const target = linkDestination(`./${name}${MEDIA_SUFFIX}/${pictureName}`);
-  return `![${pictureName}](${target})${caption}`;
-};
-
 export type PlacedPictures = { readonly body: string; readonly paths: ReadonlyArray<string> };
 
-// OCR reads a photo, as it reads one in a library, and not a drawing: Word keeps a pasted drawing as EMF
-// or WMF, which OCR cannot load off Windows, and each try starts the reader again.
-const readable = (name: string): boolean => {
-  const decision = planFile({ name, size: 0 }, Number.POSITIVE_INFINITY);
-  return decision.kind === 'process' && decision.route === 'image';
-};
-
-// One entry of the end section: a link to the picture, then the words OCR read in it.
-const textEntry = (name: string, pictureName: string, text: string): string => {
-  const target = linkDestination(`./${name}${MEDIA_SUFFIX}/${pictureName}`);
-  return `[${pictureName}](${target})\n\n${text}`;
-};
-
 // A Word document's pictures, which the library gives in their place in its text, go to the same
-// folder as the pictures taken out apart, and the text links to each one where it stood. What OCR
-// reads in them goes under one heading at the end, because a caption in the text breaks a table or a
-// list. A picture OCR reads nothing in has no entry there: the text already links it.
+// folder as the pictures taken out apart, and the text links to each one where it stood.
 export const placeDataPictures = async (deps: PlaceImagesDeps, directory: string, name: string, markdown: string, saying: SayWhat): Promise<Result<PlacedPictures, FilesError>> => {
   const cut = cutDataPictures(markdown, `./${name}${MEDIA_SUFFIX}`);
   const folder = `${directory}/${name}${MEDIA_SUFFIX}`;
   const paths: string[] = [];
-  const entries: string[] = [];
   for (const [at, picture] of cut.pictures.entries()) {
-    saying(`reading picture ${at + 1}/${cut.pictures.length}`);
+    saying(`saving picture ${at + 1}/${cut.pictures.length}`);
     const path = `${folder}/${picture.name}`;
     const written = await deps.files.writeBytes(path, picture.bytes);
     if (!written.ok) return written;
     paths.push(path);
-    const text = readable(picture.name) ? await textOf(deps, path) : '';
-    if (text.length > 0) entries.push(textEntry(name, picture.name, text));
   }
-  const section = entries.length === 0 ? '' : `\n\n## Text in the pictures\n\n${entries.join('\n\n')}\n`;
-  return ok({ body: `${cut.text}${section}`, paths });
+  return ok({ body: cut.text, paths });
 };
