@@ -89,6 +89,6 @@ because the pictures of headers and footers are usually logos.
 - Item 1: `decant` reads each zip in steps of 100, and unpacks all of its files. The report then
   names no file that stays in a zip.
 - Item 2: `decant` can do the same steps for an event attachment as for a mail attachment: it keeps
-  the original file, reads a picture with OCR and unpacks a zip.
+  the original file, keeps a picture as a file and unpacks a zip.
 - Item 3: no change in `decant`. It cuts each `data:` picture of the text to a file, also in the
   metadata block.

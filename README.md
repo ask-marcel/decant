@@ -29,7 +29,6 @@ used as a library, which owns authentication, paging and document conversion. Se
 
 - [Bun](https://bun.sh) 1.2 or newer
 - A Microsoft 365 account. If you are not signed in, `decant` opens a browser where you sign in
-- Optional, only for `--ocr`: Python 3 with [`rapidocr`](https://pypi.org/project/rapidocr/) and `onnxruntime` (`python3 -m pip install rapidocr onnxruntime`). OCR reads the text out of images and scanned PDFs. RapidOCR downloads the models that it needs on first use, one for each language
 
 ## Install
 
@@ -206,8 +205,8 @@ extension.
 
 `kb/Picked/` has no state file. Thus `update` does not refresh these items, and it does not start to
 sync the source that an item came from. To refresh an item, get it again. `get` accepts only `--out`,
-`--max-size-mb`, `--convert-timeout`, `--ocr`, `--no-ocr`, `--ocr-lang` and `--help`. Each other
-flag stops the run with exit code 2 and a message that names the flag.
+`--max-size-mb`, `--convert-timeout` and `--help`. Each other flag stops the run with exit code 2
+and a message that names the flag.
 
 ### How far back
 
@@ -337,9 +336,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
 | `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
 | `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). decant tries the file again on the next run (see Time limit of a conversion) |
-| `--ocr` | Read the text out of images and scanned PDFs (off by default; see Reading the text of pictures) |
 | `--refresh` | List the sites afresh instead of drawing the picker from the ones last seen |
-| `--ocr-lang <code>` | Turn `--ocr` on with this language (default `latin`; `auto` chooses for each image) |
 | `--timezone <zone>` | IANA zone of the knowledge base, for example `Asia/Shanghai`. decant keeps it for all later runs (see Time zone). Default: the kept zone, or the zone of this machine |
 
 ## What lands in `kb/`
@@ -566,80 +563,38 @@ the location, the organiser, everyone asked, the recurrence rule, and whether th
 cancellation. What goes is the block of daylight-saving rules, the vendor properties, and the
 description, which repeats the mail the invitation rode in on.
 
-### Reading the text of pictures
+### Pictures and scanned PDF files
 
-OCR is off by default. decant always keeps each picture and each scanned PDF as a file, and the
-markdown has a link to it. Thus an agent that can read pictures can open the file from the link.
-Turn OCR on with `--ocr` when you want the text of pictures in the markdown, for example for a text
-search:
+decant does not read the text of a picture. It keeps each picture and each scanned PDF as a file, and
+the markdown has a link to the file. An agent that can read pictures opens the file from the link.
+decant needs no Python.
 
-```bash
-decant update --ocr
-```
+Older versions had the options `--ocr`, `--no-ocr` and `--ocr-lang`. These options are now
+unknown options: a run that gives one of them stops with exit code 2. Remove them from your scripts.
 
-OCR needs Python 3 with the packages `rapidocr` and `onnxruntime`. A run with `--ocr` first makes
-sure that Python can load them. decant looks for `python3`, and then for `python`. If Python or a
-package is missing, decant shows what to install and stops with exit code 1, and it syncs nothing:
+A knowledge base that an older version wrote with `--ocr` can have OCR data. decant does not read
+this data and does not delete it:
 
-```bash
-python3 -m pip install rapidocr onnxruntime
-```
-
-With `--ocr`, decant reads each picture one time with the `latin` model, which reads English and
-keeps the accents of Dutch, French and German. `--ocr-lang <code>` turns OCR on with a different
-language. `--ocr-lang auto` chooses the language for each picture, as follows.
-
-With `auto`, the language an image is read in is chosen per image, not per run. Nothing about a file says which
-language it holds, so the run finds out by reading it twice. The first reading uses the widest
-dictionary RapidOCR ships, which holds ideographs, both Japanese syllabaries and accented Latin at
-once, so it can say what the image is written in. That reading is then thrown away and the image is
-read again by the model built for what it found: Chinese, Japanese, or Latin, the last covering the
-accented characters Dutch, French and German need and keeping the spaces between words that a
-Chinese model runs together. The model that recognises everything is the best at nothing, which is
-why it only ever decides and never answers.
-
-Each markdown companion records the model that read it, as `ocr: rapidocr (ch)`, `(japan)` or
-`(latin)`. An image holding no text at all is read only once, since there is no script to get right.
-What each image read to is kept under `kb/_meta/ocr`, addressed by the image's own bytes, so it is
-read once and never again: a picture renamed, moved, or arriving a second time as somebody else's
-attachment answers from the same entry, and a re-sync costs no interpreter starts at all. The
-language is part of the address, so forcing one never reads back what a previous run decided for
-itself. Only successful readings are kept, since a failure says something about the machine rather
-than about the image.
-
-Pass `--ocr-lang` with a RapidOCR language (`ch`, `en`, `japan`, `korean`, `cyrillic`, ...) to force
-one for the whole run. A language RapidOCR does not have is refused
-straight away, with the accepted ones listed, rather than failing once per image.
-
-Korean is the one script the deciding pass of `auto` cannot recognise: no model that reads Korean also reads
-anything else, so the first reading returns Chinese-looking nonsense for a Korean page instead of
-returning nothing. Sync a Korean source with `--ocr-lang korean` and it reads correctly.
+- The folder `kb/_meta/ocr` holds the text that OCR read. You can delete it.
+- A note can have OCR text below a picture, and a markdown companion can have a line `ocr: ...`. The
+  text and the line stay until decant writes that note again, for example when its source changes.
+- A state file that an older version wrote still loads. decant does not get its pictures again.
 
 A Word document in a library keeps its pictures in the text. decant writes each picture to a
 `<name>.media/` folder adjacent to the markdown, and the text has a link to the file. The names show
 the sequence in the text: `image-01.png`, `image-02.jpeg`. A picture that the document shows more
 than one time is one file.
 
-OCR reads each photo (PNG, JPEG, GIF, BMP, TIFF or WebP), as it reads a photo in a library. OCR does
-not read a vector picture (EMF, WMF or SVG), but decant keeps the file and its link. A picture of a
-type that is not in these two lists has no extension, and OCR does not read it. The text that OCR
-reads goes in the section `## Text in the pictures` at the end of the markdown. Each entry has a
-link to its picture. A picture without text has no entry.
-
-This text is not in the middle of the document, because there it can break a table or a list. With
-OCR off, which is the default, decant keeps the pictures, but does not read them.
-
 An Excel workbook does not give the position of its pictures. Thus decant gets the pictures of a
 workbook as a different step, and writes them in the section `## Images` at the end of the markdown.
-Each picture has the text that OCR reads below it. A Word document that is attached to a message
+Each entry is a link to its picture. A Word document that is attached to a message
 also gets the section `## Images`. The converter of an attachment cannot put the pictures in the
 text. The head of a thread does not show these pictures, because the markdown of the document has a
 link to each picture.
 
 decant gets the pictures of a Word document and of an Excel workbook only. decant keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
-on the disk in a file that you can open. One manual of 14 MB has 172 pictures, and the OCR of these
-pictures uses more than 10 minutes.
+on the disk in a file that you can open.
 
 The source does not accept the file types of Office 97-2003: `doc`, `xls` and `ppt`. A plain-text
 file has no pictures.
@@ -708,7 +663,7 @@ decant update --convert-timeout 900
 
 The limit applies to the conversion only. The download of a file has its own limit of 5 minutes.
 Loop pages, Whiteboard files, and the PDF of a deck come from Microsoft Graph, not from a child
-process, so the limit does not apply to them. It also does not apply to OCR.
+process, so the limit does not apply to them.
 
 ### What did not make it in
 
@@ -1371,8 +1326,7 @@ chat together, in one conversion for each read. If the conversion fails or takes
 messages of that read keep their words, links and line breaks, with no other format.
 
 A picture pasted in a message is saved in `<day>/_inline/`, and the note shows it at its position.
-With `--ocr`, the text that OCR reads is below the message. A picture that does not download is
-named in the report.
+A picture that does not download is named in the report.
 
 decant tries a chat with a file or a picture that did not arrive again on the next run, three runs
 in all for the same last message. Then the report names it as given up, until the chat gets a new
@@ -1518,30 +1472,25 @@ thread has no versions, decant gets each linked file again.
 Each message's own section names the files that message carried, linking each card, so a reader
 following a conversation sees what arrived with which reply rather than one list at the head of
 the file. A picture pasted into a message is shown where it stood, or after the text when the
-conversion lost the placeholder that said where, and never listed as a file somebody sent. What
-was read out of it is quoted under it, behind one line saying the words were read by a machine
-and may be wrong: OCR read `pe` off a logo saying something longer, and without that line the
-two letters read as text somebody wrote. A picture under 10 KB is not read at all. Measured across
-one mailbox, everything OCR found real words in was 64 KB or more and everything under ten was a
-logo, so the threshold costs no content and saves a twenty-second pass per logo.
+conversion lost the placeholder that said where, and never listed as a file somebody sent. The
+picture has nothing below it.
 
-decant keeps a picture of a message body one time for the mailbox, also when OCR reads no words from
-it. A picture of less than 10 KB and a picture in a run with OCR off are also kept one time. A subsequent
-run does not read such a picture again, also when that run has `--ocr`. If OCR cannot start, or has an error on the picture, the next
-run reads it again. When threads of one run show the same new picture, decant converts it one time.
-This is also correct for the threads of a group inbox.
+decant keeps a picture of a message body one time for the mailbox, in `kb/Mailbox/_inline/`. A
+subsequent run does not get the picture again. When threads of one run show the same new picture,
+decant gets it one time. This is also correct for the threads of a group inbox.
 
 When the name of a file has no extension, decant adds the extension of its content type, for example
 `Scan.jpg`. A picture can have the extension of a different type, for example a GIF file with the
 name `logo.png`. Then decant uses the extension that the bytes at the start of the file show. A file
 keeps the name that its thread gave it before. The report shows the name that the sender gave.
 
-A PDF that is attached to a message can have no text layer. Then decant gets the picture of each page
-and reads it with OCR, as for a PDF in a library. The pictures of the pages go in the `.media` folder
-adjacent to the document. If decant cannot get the pages, OCR reads the PDF file.
+A PDF that is attached to a message can have no text layer. Then decant gets the picture of each page,
+as for a PDF in a library. The pictures of the pages go in the `.media` folder adjacent to the
+document, and the document has a link to each page below a note. If decant cannot get the pages, the
+document has the note only.
 
 A saved email attached to a message is unpacked into a folder of its parts, and its card shows
-its pictures where the message showed them, read the same way, and lists every file it carried
+its pictures where the message showed them, and lists every file it carried
 under **Carried by this message:**, linking the reading where one was made and the file where it
 was not.
 
@@ -1607,8 +1556,8 @@ SW Project (Fabrikam instance) / 文档  4/25 (8 running)
 A mailbox counts twice before it writes anything: its folders as they are read, each with the
 messages read so far, then the conversations it has not seen before, by subject, while it finds the
 thread each belongs to. Once it writes, each conversation's row names the attachment or linked
-document it is reading, since a dozen screenshots take minutes to read. With OCR off, the row
-shows `saving` for a picture, because decant keeps the picture and does not read it. A first run spends most of
+document it is reading. The row shows `saving` for a picture, because decant keeps the picture
+and does not read it. A first run spends most of
 its time on the first two:
 
 ```
@@ -1776,7 +1725,7 @@ they exercise the config, not a line of `src/`.
 src/
   domain/        pure logic: paths, front matter, conversion planning, delta diffing, state
   use-cases/     orchestration against ports; ports/ holds the port types
-  infra/         adapters: the Graph library, the conversion child process, Bun filesystem, RapidOCR,
+  infra/         adapters: the Graph library, the conversion child process, Bun filesystem,
                  Winston, stdin, stdout
   presenter/     pure renderers, handed to the use cases through a port
   composition/   option parsing, configuration, dependency wiring

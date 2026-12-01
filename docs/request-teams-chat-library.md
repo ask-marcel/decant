@@ -19,7 +19,7 @@ necessary.
 `extract-teams-chat-message-images` downloads the address in the `src` of each picture tag. That
 address is the `views/imgo` view, which Teams makes smaller. In a real run of `decant`, no picture
 of 82 was larger than 800 pixels on its long side. The text in a screenshot is then hard to read,
-for a person and for OCR.
+for a person and for an agent that reads pictures.
 
 An option that gets the full size of the picture would help.
 
