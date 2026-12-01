@@ -110,13 +110,14 @@ const graphIdOf = (messageId: string): string => messageId.replaceAll('/', '-').
 // How many messages a folder delta asks for on each page, the first and every one after it.
 const DELTA_PAGE_SIZE = '100';
 
-// What a sweep reads each message with: enough to group it into its conversation, and the marks a
-// thread is written again for when they change (its folder, flag, categories and importance).
-const SWEEP_FIELDS = 'id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance';
+// What a sweep reads each message with: enough to group it into its conversation, and what a thread
+// is written again for when it changes (its folder, flag, categories, importance and read state, and
+// the time Graph last changed it, which is how an edited draft shows).
+const SWEEP_FIELDS = 'id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance,isRead,lastModifiedDateTime';
 
 // What a thread reads each of its messages with: the same, and what the note and the message index
 // show besides. Kept off the sweep, which reads every message of every folder on a first run.
-const THREAD_FIELDS = `${SWEEP_FIELDS},ccRecipients,internetMessageId,isDraft,bodyPreview`;
+const THREAD_FIELDS = `${SWEEP_FIELDS},ccRecipients,internetMessageId,isDraft,bodyPreview,webLink`;
 
 // `convertBytes` converts a file attachment in a child process with a time limit. Absent, the library
 // converts it inside this process.
