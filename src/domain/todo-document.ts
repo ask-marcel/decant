@@ -28,6 +28,8 @@ const fieldsOf = (input: RenderTaskInput): ReadonlyArray<FrontMatterField> => [
   ['created', stated(input.task.created)],
   ['last_modified', stated(input.task.lastModified)],
   ['categories', input.task.categories],
+  ['task_id', input.task.id],
+  ['list_id', input.listId],
   ['synced_at', input.syncedAt],
 ];
 
@@ -48,6 +50,6 @@ const bodyOf = (task: TodoTask): string =>
     ...section('Links', task.links.map(linkLine)),
   ].join('\n');
 
-export type RenderTaskInput = { readonly task: TodoTask; readonly list: string; readonly syncedAt: string };
+export type RenderTaskInput = { readonly task: TodoTask; readonly list: string; readonly listId: string; readonly syncedAt: string };
 
 export const renderTaskDocument = (input: RenderTaskInput): string => withFrontMatter(renderFrontMatter(fieldsOf(input)), bodyOf(input.task));

@@ -97,7 +97,7 @@ const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoSta
   const aside = await setAsideBefore(deps, before);
   const held = sameIgnoringCase(before?.file ?? '', file) ? await heldInPlace(deps, aside) : undefined;
   if (held !== undefined) return notWritten(deps, state, task, aside, held);
-  const written = await deps.files.writeText(file, renderTaskDocument({ task, list: input.list.name, syncedAt: deps.clock.nowIso() }));
+  const written = await deps.files.writeText(file, renderTaskDocument({ task, list: input.list.name, listId: input.list.id, syncedAt: deps.clock.nowIso() }));
   if (!written.ok) {
     deps.logger.warn('todo-task.failed', { task: task.id, cause: written.error.kind });
     return notWritten(deps, state, task, aside, written.error.message);

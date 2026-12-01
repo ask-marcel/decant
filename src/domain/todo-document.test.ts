@@ -37,7 +37,7 @@ const bare: TodoTask = {
 
 const SAFELINK = 'https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Fagenda&data=05%7C02%7Cx&reserved=0';
 
-const rendered = (subject: TodoTask): string => renderTaskDocument({ task: subject, list: 'Tasks', syncedAt: '2026-09-09T14:00:00Z' });
+const rendered = (subject: TodoTask): string => renderTaskDocument({ task: subject, list: 'Tasks', listId: 'list-1', syncedAt: '2026-09-09T14:00:00Z' });
 
 describe('writing one To Do task as a document', () => {
   it('a task opens with where it came from and what it is, then says what it says', () => {
@@ -54,6 +54,8 @@ describe('writing one To Do task as a document', () => {
         'last_modified: "2026-09-08T16:20:11Z"',
         'categories:',
         '  - Work',
+        'task_id: AAMkAGI-task',
+        'list_id: list-1',
         'synced_at: "2026-09-09T14:00:00Z"',
         '---',
         '',

@@ -858,6 +858,8 @@ created: "2026-08-01T09:00:00Z"
 last_modified: "2026-09-08T16:20:11Z"
 categories:
   - Work
+task_id: AAMkAGI...
+list_id: AAMkAGI...
 synced_at: "2026-09-09T14:00:00Z"
 ---
 
@@ -877,6 +879,8 @@ Ask for the September rate.
 
 The `due` and `completed` days are days in the zone of the knowledge base (see Time zone), the
 same days that To Do shows.
+
+`task_id` is the Graph id of the task, and `list_id` is the Graph id of its list.
 
 Completed tasks land alongside the open ones, each marked with its status and the day it was
 finished. A knowledge base is for remembering what was decided, and most of that is in work already
