@@ -15,5 +15,4 @@ export type PickerView = {
   readonly stillFresh: (minutesAgo: number, maxAgeMinutes: number) => string;
   // The line a caller reads to find the change file of the run.
   readonly changeFile: (path: string) => string;
-  readonly ocrGuide: (python: string | undefined) => string;
 };

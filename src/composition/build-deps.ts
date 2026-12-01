@@ -39,7 +39,6 @@ import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
 import { appendTextAt, createBunFiles, removeFolderAt } from '../infra/files-bun.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
-import { createBunShell, createFileOcrCache, createNoOcr, createRapidOcr } from '../infra/ocr-rapid.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
@@ -50,10 +49,8 @@ import type { DriveReader, DriveSummary, SiteSummary } from '../use-cases/ports/
 import type { MailReader } from '../use-cases/ports/mail-reader.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
-import type { Ocr } from '../use-cases/ports/ocr.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
-import type { StepError } from '../use-cases/ports/step-error.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
@@ -107,7 +104,6 @@ export type DepOverrides = {
   readonly notebook?: NotebookReader;
   readonly list?: ListReader;
   readonly plan?: PlanReader;
-  readonly ocr?: Ocr;
   readonly prompt?: Prompt;
   readonly clock?: Clock;
   readonly progress?: Progress;
@@ -220,14 +216,6 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
   };
 };
 
-// A run that asked for OCR on a machine that cannot do it stops before its first source, with what to
-// install: it would otherwise read every source and no picture, and say so nowhere.
-const ocrLacking = async (ocr: Ocr): Promise<StepError | undefined> => {
-  const ready = await ocr.ready?.();
-  if (ready === undefined || ready.ok) return undefined;
-  return { step: 'checkOcr', cause: ready.error.kind, message: pickerView.ocrGuide(ready.error.kind === 'no-packages' ? ready.error.python : undefined) };
-};
-
 // The part a test handed in, or the real one, built only when none was: every part of the run
 // takes the same choice, so it is made in one place rather than once a part.
 const given = <T>(override: T | undefined, build: () => T): T => override ?? build();
@@ -253,11 +241,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const api = realApi(config.interactive, child);
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
-  // Shared across every source, not filed under the mailbox: the same picture reaches the knowledge
-  // base as a mail attachment and as a file in a library, and reading it twice is the thing this
-  // exists to stop.
-  const ocrCache = createFileOcrCache(`${config.kbRoot}/_meta/ocr`);
-  const ocr = given(overrides.ocr, () => (config.ocr ? createRapidOcr({ shell: createBunShell(), lang: config.ocrLang, cache: ocrCache }) : createNoOcr()));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = given(overrides.progress, () => createStderrProgress());
   const pathBudget = config.pathBudget;
@@ -404,17 +387,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // next run on, whatever that run does. The files that would not move under the archive are moved
   // again before any source writes. A dry run keeps and moves nothing.
   const runAll: RunSync = async (input) => {
-    const lacking = await ocrLacking(ocr);
-    if (lacking !== undefined) return err(lacking);
     if (!input.dryRun) await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!input.dryRun) await ledger.retry();
     return run(input);
   };
-  const getOne: GetOne = async (input) => {
-    const lacking = await ocrLacking(ocr);
-    return lacking === undefined ? fetchOne(input) : err(lacking);
-  };
   const openChangeLog = createOpenChangeLog({ appendText: appendTextAt, files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
   const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot, openChangeLog });
-  return { logger, runSync, getOne };
+  return { logger, runSync, getOne: fetchOne };
 };

@@ -13,7 +13,6 @@ import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { disambiguateSegment, idHash } from '../domain/kb-path.ts';
@@ -116,7 +115,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(['q']),
       clock: createClockFake(),
     });
@@ -149,7 +147,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -188,7 +185,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -217,7 +213,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -250,7 +245,6 @@ describe('wiring the command together', () => {
         notebook: createNotebookReaderFake(),
         list: createListReaderFake(),
         plan: createPlanReaderFake(),
-        ocr: createOcrFake(),
         prompt: createPromptFake(),
         clock: createClockFake('2026-11-14T01:00:00Z'),
       });
@@ -299,7 +293,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -325,7 +318,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(['q']),
       clock: createClockFake(),
     });
@@ -358,7 +350,6 @@ describe('wiring the command together', () => {
       logger: createLoggerFake(),
       reader,
       mail: createMailReaderFake(),
-      ocr: createOcrFake(),
       prompt,
       clock: createClockFake(),
     });
@@ -375,7 +366,6 @@ describe('wiring the command together', () => {
       logger: createLoggerFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
-      ocr: createOcrFake(),
       reader: createDriveReaderFake(),
       mail: createMailReaderFake(),
       group: createGroupReaderFake(),
@@ -416,7 +406,6 @@ describe('wiring the command together', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -444,7 +433,6 @@ describe('keeping how far back the runs reach', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       clock: createClockFake(),
     });
 
@@ -559,7 +547,6 @@ describe('a run that finds nothing new', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake(at),
     }).runSync({ command: 'update', driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -617,7 +604,6 @@ describe('a file that would not move under the archive', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake('2026-10-15T09:00:00Z'),
     }).runSync({ command: 'update', driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -696,7 +682,6 @@ describe('a notebook in a folder suffixed with its id', () => {
       notebook: createNotebookReaderFake({ sections: { 'nb-1': [], 'nb-2': [] } }),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake('2026-10-16T09:00:00Z'),
     }).runSync({ command: 'update', driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -730,7 +715,6 @@ describe('a plan renamed in Planner', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake({ plans: [{ ...saved, title: 'Offsite 2027' }], buckets: { 'plan-1': [] }, tasks: { 'plan-1': [] } }),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake('2026-10-16T09:00:00Z'),
     }).runSync({ command: 'update', driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -761,7 +745,6 @@ describe('a knowledge base copied to another folder', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr: createOcrFake(),
       prompt: createPromptFake(),
       clock: createClockFake('2026-10-24T09:00:00Z'),
       ...readers,
@@ -846,57 +829,6 @@ describe('a knowledge base copied to another folder', () => {
   });
 });
 
-// A run that asked for OCR on a machine that cannot do it would read every source and no picture, and
-// say so nowhere. It stops before the first source instead, with what to install.
-describe('asking for OCR on a machine that cannot do it', () => {
-  const runWith = async (
-    ocr: ReturnType<typeof createOcrFake>
-  ): Promise<{ outcome: Awaited<ReturnType<ReturnType<typeof buildDeps>['runSync']>>; mail: ReturnType<typeof createMailReaderFake> }> => {
-    const mail = createMailReaderFake();
-    const deps = buildDeps(configFor({}), {
-      files: createFilesFake({ directories: { kb: [] } }),
-      logger: createLoggerFake(),
-      reader: createDriveReaderFake(),
-      mail,
-      group: createGroupReaderFake(),
-      todo: createTodoReaderFake(),
-      team: createTeamReaderFake(),
-      people: createPeopleReaderFake(),
-      calendar: createCalendarReaderFake(),
-      chat: createChatReaderFake(),
-      notebook: createNotebookReaderFake(),
-      list: createListReaderFake(),
-      plan: createPlanReaderFake(),
-      ocr,
-      prompt: createPromptFake(),
-      clock: createClockFake(),
-    });
-    const outcome = await deps.runSync({ command: 'sync', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, mailbox: true });
-    return { outcome, mail };
-  };
-
-  it('a run with OCR that is not installed syncs no source and ends with what to install', async () => {
-    const { outcome, mail } = await runWith(createOcrFake({ missing: { kind: 'no-packages', python: 'python3' } }));
-
-    expect(outcome.ok).toBe(false);
-    expect(outcome.ok === false && outcome.error.step).toBe('checkOcr');
-    expect(outcome.ok === false && outcome.error.message).toContain('python3 -m pip install rapidocr onnxruntime');
-    expect(mail.calls).toHaveLength(0);
-  });
-
-  it('a run with no Python at all is told where to get it', async () => {
-    const { outcome } = await runWith(createOcrFake({ missing: { kind: 'no-python' } }));
-
-    expect(outcome.ok === false && outcome.error.message).toContain('https://www.python.org/downloads/');
-  });
-
-  it('a run with OCR that is ready, or with no OCR, reads its sources', async () => {
-    const { outcome } = await runWith(createOcrFake());
-
-    expect(outcome.ok).toBe(true);
-  });
-});
-
 describe('getting one thing through the wired command', () => {
   const LINK = 'https://contoso.sharepoint.com/sites/Pepco/Shared%20Documents/QBR.docx';
   const qbr = { id: '01QBR', name: 'QBR.docx', kind: 'file' as const, size: 4096, path: 'QBR.docx', lastModified: '2026-11-12T09:31:00Z', cTag: 'c1', webUrl: LINK };
@@ -911,7 +843,7 @@ describe('getting one thing through the wired command', () => {
     to: [],
     isDeleted: false,
   };
-  const wired = (ocr: ReturnType<typeof createOcrFake> = createOcrFake()): { deps: ReturnType<typeof buildDeps>; files: ReturnType<typeof createFilesFake> } => {
+  const wired = (): { deps: ReturnType<typeof buildDeps>; files: ReturnType<typeof createFilesFake> } => {
     const files = createFilesFake({ directories: { kb: [] } });
     const deps = buildDeps(configFor({}), {
       files,
@@ -931,7 +863,6 @@ describe('getting one thing through the wired command', () => {
       notebook: createNotebookReaderFake(),
       list: createListReaderFake(),
       plan: createPlanReaderFake(),
-      ocr,
       prompt: createPromptFake(),
       clock: createClockFake(),
     });
@@ -958,14 +889,5 @@ describe('getting one thing through the wired command', () => {
     expect(got.ok && got.value.path).toMatch(/^kb\/Picked\/Mailbox\/threads\/2026-11-10-[0-9a-f]+-contrat-contoso\/contrat-contoso\.md$/);
     expect(got.ok && files.written.get(got.value.path)).toContain('Bonjour');
     expect(stateFiles(files)).toHaveLength(0);
-  });
-
-  it('a get with OCR that is not installed stops with what to install, as a sync does', async () => {
-    const { deps, files } = wired(createOcrFake({ missing: { kind: 'no-python' } }));
-
-    const got = await deps.getOne({ target: { kind: 'file', url: LINK }, maxBytes: 1000 });
-
-    expect(got.ok === false && got.error.step).toBe('checkOcr');
-    expect(files.written.size).toBe(0);
   });
 });
