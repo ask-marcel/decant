@@ -67,7 +67,7 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { Change } from '../domain/change-row.ts';
-import { threadChange, threadRemoved } from '../domain/mail-changes.ts';
+import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 
 export const MAIL_STATE_FILE = '.sync-state.json';
 
@@ -506,8 +506,8 @@ type Rendered = {
   readonly apply: (state: MailboxState) => MailboxState;
   readonly counted: Partial<RunSummary>;
   readonly notes: Partial<RunNotes>;
-  // The row of the change file for this thread, absent when the write changed none of its mails.
-  readonly change?: Change;
+  // The rows of the change file for this thread, absent when the write changed none of its mails.
+  readonly changes?: ReadonlyArray<Change>;
 };
 
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
@@ -545,8 +545,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
   const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) => owing(state, threadId, thread));
-  const change = threadChange(threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses);
-  return change === undefined ? done : { ...done, change };
+  return { ...done, changes: threadChanges(threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses) };
 };
 
 // A thread whose messages are all gone. One written before goes under the archive whole and leaves
@@ -561,7 +560,7 @@ const emptied = async (deps: SyncMailboxDeps, state: MailboxState, threadId: str
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
   };
   const change = threadRemoved(threadId, known, aside.to === undefined ? undefined : relativeTo(deps.kbRoot, aside.to));
-  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] }, change };
+  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] }, changes: [change] };
 };
 
 // A thread whose note would not move keeps its record and is tried again on the next run, three times
@@ -668,8 +667,8 @@ const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): Readonl
   return at < 0 ? pending : [...pending.slice(0, at), ...pending.slice(at + 1)];
 };
 
-const recordOf = async (input: SyncMailboxInput, change: Change | undefined): Promise<Result<void, StepError>> =>
-  change === undefined || input.recordChanges === undefined ? ok(undefined) : input.recordChanges([change]);
+const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> | undefined): Promise<Result<void, StepError>> =>
+  changes === undefined || changes.length === 0 || input.recordChanges === undefined ? ok(undefined) : input.recordChanges(changes);
 
 const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<SourceRun, StepError>> => {
   let current = state;
@@ -693,7 +692,7 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
     async (threadId, done) => {
       // The row first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
-      const recorded = await recordOf(input, done.change);
+      const recorded = await recordOf(input, done.changes);
       if (!recorded.ok) {
         unsaved = err(recorded.error);
         return false;

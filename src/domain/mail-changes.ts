@@ -5,7 +5,8 @@ import { draftChanged, mailKey, readChanged, sameMarks } from './message-record.
 import { compareText } from './utilities/compare-text.ts';
 
 // The rows of the mailbox: one for each thread a run wrote, keyed by the thread id, which does not
-// change when a mail moves. The contract is `docs/change-file.md`.
+// change when a mail moves, and one for each mail that moved, keyed by its Message-ID. The contract
+// is `docs/change-file.md`.
 const SOURCE = { sourceKind: 'mailbox', source: 'Mailbox' } as const;
 
 const notePath = (record: ThreadRecord): string => `Mailbox/${record.file}`;
@@ -28,6 +29,10 @@ const pairsOf = (before: ReadonlyArray<MessageRecord>, after: ReadonlyArray<Mess
 const sameCategories = (left: MessageRecord, right: MessageRecord): boolean =>
   sameMarks({ ...left, folderId: '', flag: '', importance: '' }, { ...right, folderId: '', flag: '', importance: '' });
 
+// A mail in a different folder, with a Message-ID to key its own row by. A folder that got a new name
+// moves no mail, and stays a change of the thread.
+const moved = ({ before, after }: Pair): boolean => before.folderId !== after.folderId && mailKey(after) !== '';
+
 // What a mail can change besides its text, in a fixed order.
 const MARKED: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
   ['folder', ({ before, after }) => before.folderId !== after.folderId || before.folder !== after.folder],
@@ -40,8 +45,11 @@ const MARKED: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
 // A draft edited, and nothing else changed on it: Graph also changes the time of a draft for a mark.
 const edited = (pair: Pair): boolean => draftChanged(pair.before, pair.after) && !MARKED.some(([, changed]) => changed(pair));
 
-// Each change of the thread on one mail or more, in a fixed order.
-const MARKS: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [...MARKED, ['draft_body', edited]];
+// Each change of the thread on one mail or more, in a fixed order. A move has its own row.
+const MARKS: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
+  ...MARKED.map(([what, changed]) => [what, (pair: Pair) => changed(pair) && !(what === 'folder' && moved(pair))] as const),
+  ['draft_body', edited],
+];
 
 // You wrote a mail when it is a draft of yours or comes from one of your addresses.
 const isMine = (held: MessageRecord, own: ReadonlySet<string>): boolean => held.draft || own.has((held.from?.address ?? '').toLowerCase());
@@ -69,6 +77,7 @@ type Diff = {
   readonly added: ReadonlyArray<MessageRecord>;
   readonly removedIds: ReadonlyArray<string>;
   readonly changed: ReadonlyArray<Pair>;
+  readonly moves: ReadonlyArray<Pair>;
 };
 
 const diffOf = (before: ThreadRecord | undefined, after: ThreadRecord): Diff => {
@@ -81,7 +90,8 @@ const diffOf = (before: ThreadRecord | undefined, after: ThreadRecord): Diff => 
   const removedIds = knownIds.filter((id) => !after.messageIds.includes(id) && !pairs.some((pair) => pair.before.id === id));
   const marks = MARKS.filter(([, changed]) => pairs.some(changed)).map(([what]) => what);
   const what: ReadonlyArray<ChangeWhat> = [...(added.length > 0 ? ['new_message' as const] : []), ...(removedIds.length > 0 ? ['removed_message' as const] : []), ...marks];
-  return { what, added, removedIds, changed: pairs.filter((pair) => MARKS.some(([, test]) => test(pair))) };
+  const changed = pairs.filter((pair) => MARKS.some(([, test]) => test(pair)));
+  return { what, added, removedIds, changed, moves: pairs.filter(moved) };
 };
 
 const kindOf = (before: ThreadRecord | undefined, what: ReadonlyArray<ChangeWhat>): Change['kind'] => {
@@ -89,27 +99,53 @@ const kindOf = (before: ThreadRecord | undefined, what: ReadonlyArray<ChangeWhat
   return what.length === 1 && what[0] === 'folder' ? 'moved' : 'updated';
 };
 
-// The row of a thread written, or none when the write changed none of its mails.
-export const threadChange = (threadId: string, before: ThreadRecord | undefined, after: ThreadRecord, ownAddresses: ReadonlyArray<string>): Change | undefined => {
-  const { what, added, removedIds, changed } = diffOf(before, after);
-  if (what.length === 0) return undefined;
+const pathsOf = (before: ThreadRecord | undefined, after: ThreadRecord): Pick<Change, 'path' | 'previousPath'> => ({
+  path: notePath(after),
+  ...(before === undefined || before.file === after.file ? {} : { previousPath: notePath(before) }),
+});
+
+// The row of one mail that moved: the folder before and after, under the key it keeps.
+const moveOf = (threadId: string, { before, after }: Pair, paths: Pick<Change, 'path' | 'previousPath'>): Change => ({
+  ...SOURCE,
+  key: mailKey(after),
+  kind: 'moved',
+  what: ['folder'],
+  who: 'unknown',
+  when: newest([after.modified]),
+  ...paths,
+  threadId,
+  messageId: after.id,
+  folder: after.folder,
+  previousFolder: before.folder,
+});
+
+// The rows of a thread written: one for the thread when the write changed something besides a move,
+// then one for each mail that moved. None when the write changed none of its mails.
+export const threadChanges = (threadId: string, before: ThreadRecord | undefined, after: ThreadRecord, ownAddresses: ReadonlyArray<string>): ReadonlyArray<Change> => {
+  const { what, added, removedIds, changed, moves } = diffOf(before, after);
+  const paths = pathsOf(before, after);
   const folder = folderOf(after);
   const previous = folderOf(before);
-  return {
-    ...SOURCE,
-    key: threadId,
-    kind: kindOf(before, what),
-    what,
-    who: whoWrote(added, what, ownAddresses),
-    when: whenOf(added, changed),
-    path: notePath(after),
-    ...(before === undefined || before.file === after.file ? {} : { previousPath: notePath(before) }),
-    threadId,
-    newMessageIds: added.map((held) => held.id),
-    removedMessageIds: removedIds,
-    folder,
-    previousFolder: before !== undefined && previous !== folder ? previous : null,
-  };
+  const thread: ReadonlyArray<Change> =
+    what.length === 0
+      ? []
+      : [
+          {
+            ...SOURCE,
+            key: threadId,
+            kind: kindOf(before, what),
+            what,
+            who: whoWrote(added, what, ownAddresses),
+            when: whenOf(added, changed),
+            ...paths,
+            threadId,
+            newMessageIds: added.map((held) => held.id),
+            removedMessageIds: removedIds,
+            folder,
+            previousFolder: before !== undefined && previous !== folder ? previous : null,
+          },
+        ];
+  return [...thread, ...moves.map((pair) => moveOf(threadId, pair, paths))];
 };
 
 // The row of a thread whose mails are all gone, with where its note went under the archive.

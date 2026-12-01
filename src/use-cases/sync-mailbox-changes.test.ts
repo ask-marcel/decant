@@ -182,9 +182,11 @@ describe('the rows the mailbox gives for the change file', () => {
   });
 
   // Graph gives a mail a new id when it moves to another folder; its Message-ID stays.
-  it('a mail moved from Inbox to Archive moves the thread, with no mail new and none removed, by nobody known, at no known time', async () => {
+  // A move is a row of the mail, keyed by its Message-ID, and the thread gives no row of its own when
+  // nothing else changed: each change comes one time.
+  it('a mail moved from Inbox to Archive gives one moved row keyed by its Message-ID, with the folder before and after, and no row for the thread', async () => {
     const before = recorded({ internetMessageId: '<contrat@example.com>' });
-    const after = recorded({ id: 'm1-archived', folderId: 'AAMk-archive', folder: 'Archive', internetMessageId: '<contrat@example.com>' });
+    const after = recorded({ id: 'm1-archived', folderId: 'AAMk-archive', folder: 'Archive', internetMessageId: '<contrat@example.com>', modified: '2026-05-13T08:00:00Z' });
     const { changes } = await changesOf({
       state: filed([before]),
       reader: swept(
@@ -197,18 +199,51 @@ describe('the rows the mailbox gives for the change file', () => {
       {
         sourceKind: 'mailbox',
         source: 'Mailbox',
-        key: 'thread-1',
+        key: '<contrat@example.com>',
         kind: 'moved',
         what: ['folder'],
         who: 'unknown',
+        when: '2026-05-13T08:00:00Z',
         path: `Mailbox/${NOTE}`,
         threadId: 'thread-1',
-        newMessageIds: [],
-        removedMessageIds: [],
+        messageId: 'm1-archived',
         folder: 'Archive',
         previousFolder: 'Inbox',
       },
     ]);
+  });
+
+  it('a reply and a move in the same thread give a row for the thread with the reply, and a moved row for the mail', async () => {
+    const key = '<contrat@example.com>';
+    const reply = { id: 'm2', received: '2026-05-13T10:00:00Z' };
+    const { changes } = await changesOf({
+      state: filed([recorded({ internetMessageId: key })]),
+      reader: swept([message({ id: 'm1', isDeleted: true }), message({ id: 'm1-archived', folderId: 'AAMk-archive', internetMessageId: key }), message(reply)], [inbox, archive]),
+      outcome: writes([recorded({ id: 'm1-archived', folderId: 'AAMk-archive', folder: 'Archive', internetMessageId: key }), recorded(reply)]),
+    });
+    expect(changes).toEqual([
+      expect.objectContaining({
+        key: 'thread-1',
+        kind: 'updated',
+        what: ['new_message'],
+        who: 'other',
+        when: '2026-05-13T10:00:00Z',
+        newMessageIds: ['m2'],
+        removedMessageIds: [],
+      }),
+      expect.objectContaining({ key, kind: 'moved', what: ['folder'], threadId: 'thread-1', messageId: 'm1-archived', folder: 'Archive', previousFolder: 'Inbox' }),
+    ]);
+  });
+
+  // A folder that gets a new name moves no mail: the thread says its folder changed, as before.
+  it('a folder renamed at the source gives a folder change of the thread, and no moved row for its mails', async () => {
+    const key = '<contrat@example.com>';
+    const { changes } = await changesOf({
+      state: { ...filed([recorded({ internetMessageId: key })]), folders: { 'AAMk-inbox': { name: 'Inbox', deltaLink: 'c0' } } },
+      reader: { folders: [{ ...inbox, name: 'Received' }], pages: [{ messages: [], skipped: 0, deltaLink: 'c1' }] },
+      outcome: writes([recorded({ internetMessageId: key, folder: 'Received' })]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'moved', what: ['folder'], folder: 'Received', previousFolder: 'Inbox' })]);
   });
 
   it('a mail read since the last run writes its thread again and updates it as read, by nobody known, at the time Graph last changed the mail', async () => {

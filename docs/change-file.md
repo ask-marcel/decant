@@ -119,16 +119,22 @@ A row has these fields only when its source writes them. A caller reads a missin
 
 | Field | Sources | Value |
 |---|---|---|
-| `thread_id` | mailbox | The id of the thread that decant gives. It is the `key` of a thread row. |
-| `new_message_ids` | mailbox | The Graph ids of the new messages. |
-| `removed_message_ids` | mailbox | The Graph ids of the messages that are gone. |
-| `folder` | mailbox | The mail folder of the newest message of the thread. |
-| `previous_folder` | mailbox | The mail folder of the newest message before this run, when it changed. Else `null`. |
+| `thread_id` | mailbox | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
+| `new_message_ids` | mailbox, thread row | The Graph ids of the new messages. |
+| `removed_message_ids` | mailbox, thread row | The Graph ids of the messages that are gone. |
+| `message_id` | mailbox, mail row | The Graph id of the mail in its folder now. |
+| `folder` | mailbox | Thread row: the mail folder of the newest message of the thread. Mail row: the mail folder of the mail now. |
+| `previous_folder` | mailbox | Thread row: the mail folder of the newest message before this run, when it changed, else `null`. Mail row: the mail folder of the mail before the move. |
 
 ## The mailbox rows
 
-The mailbox gives one row for each thread that a run writes. decant compares the thread before the
-write with the thread after the write.
+The mailbox gives two types of rows. decant compares the thread before the write with the thread
+after the write.
+
+- A thread row: one row for each thread that a run writes, when the write changed one or more of
+  its messages, but not when the only change is a move.
+- A mail row: one row for each mail that moved to a different mail folder. The thread of the mail
+  also gives a thread row only when it has a different change.
 
 - `key` and `thread_id` are the id of the thread. It comes from the root message, so it does not
   change when a mail moves.
@@ -142,7 +148,8 @@ write with the thread after the write.
   removed id.
 - `added`: a thread that is new in `kb/`. All its messages are in `new_message_ids`.
 - `removed`: no message of the thread is left. The note went to `kb/_archive/<day>/Mailbox/...`.
-- `moved`: the only change is the folder of one or more messages.
+- `moved`, thread row: the only change is the name of the folder of one or more messages (the
+  folder got a new name at the source). A mail that moved to a different folder gives a mail row.
 - `updated`: all other changes. `what` holds `new_message`, `removed_message`, `folder`, `flag`,
   `category`, `importance`, `read` and `draft_body`, as they apply.
 - `read`: you read a message, or you marked it as unread.
@@ -160,6 +167,16 @@ write with the thread after the write.
 - No row: a thread that decant could not write, and a thread that decant wrote again with no change
   to its messages (for example, a file that a later run got).
 
+### The mail rows
+
+- `key`: the `mailKey` of the mail. It is the same before and after the move.
+- `kind`: `moved`. `what`: `["folder"]`. `who`: `unknown`, because Graph does not tell who moved the
+  mail.
+- `when`: the `lastModifiedDateTime` of the mail after the move, or `null`.
+- `path` and `previous_path`: the note of the thread of the mail.
+- `thread_id`, `message_id`, `folder` and `previous_folder`: see the table above.
+- The mail rows of a thread come after its thread row, in the same append.
+
 ### The first run after an upgrade
 
 A state file from before decant kept the read state and the change time has no value for them.
@@ -169,10 +186,8 @@ next time that decant writes it. After that, a read or an edit gives its row.
 
 ### What the mailbox does not give yet
 
-These items come in a later version. The contract above does not change for them.
-
-- A move is a thread row. Later, one row for each mail that moved, with `kind: moved` and the
-  `mailKey` of the mail as its `key`. A thread row keeps the `thread_id` as its `key`.
+- A mail with no `internetMessageId` has no key. When it moves, its thread gives one new id and one
+  removed id, not a mail row.
 
 ## How a source adds its rows
 
