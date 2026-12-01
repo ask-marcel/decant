@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { freeSegment } from '../domain/kb-path.ts';
-import { emptyTodoState, serializeTodoState, withTask } from '../domain/todo-state.ts';
+import { emptyTodoState, serializeTodoState, taskMarks, withTask } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -102,6 +102,7 @@ describe('syncing a Microsoft To Do list', () => {
       file: 'kb/To Do/Tasks/2026-09-20/Book the venue.md',
       lastModified: '2026-09-08T16:20:11Z',
       title: 'Book the venue',
+      marks: taskMarks(task({ due: '2026-09-20' })),
     });
   });
 
@@ -110,6 +111,7 @@ describe('syncing a Microsoft To Do list', () => {
       file: 'kb/To Do/Tasks/2026-09-08/Book the venue.md',
       lastModified: '2026-09-08T16:20:11Z',
       title: 'Book the venue',
+      marks: taskMarks(task({ due: '2026-09-08' })),
     });
     const done = await run({ reader: { tasks: { 'list-1': [task({ due: '2026-09-08' })] } }, files: { texts: { [STATE_PATH]: serializeTodoState(state) } } });
 

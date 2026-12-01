@@ -1,3 +1,5 @@
+import { contentMark, parseMarks } from './item-change.ts';
+import type { Marks } from './item-change.ts';
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { cutToWord, freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
@@ -18,8 +20,16 @@ export const todoRootName = (name: string): SafeRelPath => safeRelPath([CATEGORY
 // One task already written, and where. `lastModified` is what a later run compares against to decide
 // whether the task needs writing again; `file` is what it moves aside when the answer files it under
 // a different day, or when the list stops holding it. The title is kept because it is the only thing
-// left to call a task by once the list no longer has it.
-export type TaskRecord = { readonly file: string; readonly lastModified: string; readonly title: string };
+// left to call a task by once the list no longer has it. `marks` are what a change row compares;
+// a task written before the rows has none, and its note has no ids yet.
+export type TaskRecord = { readonly file: string; readonly lastModified: string; readonly title: string; readonly marks?: Marks };
+
+// What a change row of a task compares: its status, its due day, and the rest of what its note shows.
+export const taskMarks = (task: TodoTask): Marks => ({
+  status: task.status,
+  due: task.due,
+  content: contentMark([task.title, task.notes, task.importance, task.categories, task.steps, task.links]),
+});
 
 // What a To Do list run leaves behind. Smaller than either inbox's state: a task is one document
 // with nothing hanging off it, so there is no attachment store and no linked-file store. A task whose
@@ -50,11 +60,15 @@ const readString = (record: Record<string, unknown>, key: string): string | unde
   return typeof value === 'string' ? value : undefined;
 };
 
-const taskOf = (entry: Record<string, unknown>): TaskRecord => ({
-  file: readString(entry, 'file') ?? '',
-  lastModified: readString(entry, 'lastModified') ?? '',
-  title: readString(entry, 'title') ?? '',
-});
+const taskOf = (entry: Record<string, unknown>): TaskRecord => {
+  const marks = parseMarks(entry['marks']);
+  return {
+    file: readString(entry, 'file') ?? '',
+    lastModified: readString(entry, 'lastModified') ?? '',
+    title: readString(entry, 'title') ?? '',
+    ...(marks === undefined ? {} : { marks }),
+  };
+};
 
 const tasksOf = (raw: unknown): Readonly<Record<string, TaskRecord>> => {
   if (!isRecord(raw)) return {};
@@ -98,7 +112,10 @@ export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArra
   const listed = new Set(tasks.map((task) => task.id));
   const tried = tasks.filter((task) => !isGivenUp(state.retry?.[task.id], task.lastModified)).toSorted(oldestFirst);
   return {
-    write: planTaskFiles(root, tried, state, budget).filter(({ task, file }) => state.tasks[task.id]?.lastModified !== task.lastModified || state.tasks[task.id]?.file !== file),
+    write: planTaskFiles(root, tried, state, budget).filter(({ task, file }) => {
+      const record = state.tasks[task.id];
+      return record?.lastModified !== task.lastModified || record.file !== file;
+    }),
     archive: Object.entries(state.tasks).flatMap(([id, record]) => (listed.has(id) ? [] : [{ id, record }])),
   };
 };
