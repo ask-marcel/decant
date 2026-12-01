@@ -57,7 +57,7 @@ describe('threads written side by side', () => {
       mailboxRoot: 'kb/Mailbox',
       timezone: 'Europe/Paris',
       convertAttachment: convert === undefined ? real : convert(real),
-      convertFile: createConvertFile({ reader: drive, files, ocr: createOcrFake(), clock: createClockFake(), logger, progress }),
+      convertFile: createConvertFile({ reader: drive, files, clock: createClockFake(), logger, progress }),
     });
   };
   const inlineFiles = (files: FilesFake): ReadonlyArray<string> => [...files.binary.keys()].filter((path) => path.startsWith(`${INLINE_STORE}/`));

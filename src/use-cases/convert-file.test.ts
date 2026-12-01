@@ -8,10 +8,8 @@ import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import type { ProgressFake } from '../test-helpers/progress-fake.ts';
-import type { OcrSeed } from '../test-helpers/ocr-fake.ts';
 import { createConvertFile } from './convert-file.ts';
 import type { ConvertOutcome } from './convert-file.ts';
 
@@ -30,13 +28,13 @@ const item = (over: Partial<DriveItem> = {}): DriveItem => ({
 
 const run = async (
   over: Partial<DriveItem>,
-  seeds: { reader?: DriveReaderSeed; files?: FilesFakeSeed; ocr?: OcrSeed; pathBudget?: number } = {}
+  seeds: { reader?: DriveReaderSeed; files?: FilesFakeSeed; pathBudget?: number } = {}
 ): Promise<{ outcome: ConvertOutcome; files: FilesFake; reader: ReturnType<typeof createDriveReaderFake>; logger: LoggerFake; progress: ProgressFake }> => {
   const files = createFilesFake(seeds.files);
   const reader = createDriveReaderFake(seeds.reader);
   const logger = createLoggerFake();
   const progress = createProgressFake();
-  const convert = createConvertFile({ reader, files, ocr: createOcrFake(seeds.ocr), clock: createClockFake(), logger, progress, pathBudget: seeds.pathBudget });
+  const convert = createConvertFile({ reader, files, clock: createClockFake(), logger, progress, pathBudget: seeds.pathBudget });
   const outcome = await convert({
     item: item(over),
     driveId: 'b!one',
@@ -516,16 +514,13 @@ describe('converting one document out of a library', () => {
     expect(files.written.has('kb/Espace Contoso/Documents/Scan.pdf.md')).toBe(false);
   });
 
-  it('a PDF that already has a text layer is not sent to OCR', async () => {
-    const { files } = await run(
-      { name: 'Contrat.pdf', path: 'Contrat.pdf' },
-      { reader: { markdown: { '01ABC': 'The real text layer.' } }, ocr: { texts: { 'kb/Espace Contoso/Documents/Contrat.pdf': 'OCR fallback text' } } }
-    );
+  it('a PDF that already has a text layer keeps that text, and its pages are not asked for', async () => {
+    const { files, reader } = await run({ name: 'Contrat.pdf', path: 'Contrat.pdf' }, { reader: { markdown: { '01ABC': 'The real text layer.' } } });
     const written = files.written.get('kb/Espace Contoso/Documents/Contrat.pdf.md') ?? '';
 
     expect(written).toContain('The real text layer.');
-    expect(written).not.toContain('OCR fallback text');
-    expect(written).not.toContain('ocr:');
+    expect(written).not.toContain('carries no text layer');
+    expect(reader.calls.some((call) => call.startsWith('images:'))).toBe(false);
   });
 
   it('a PDF whose text layer is only whitespace is treated as scanned, with the note and its pages linked', async () => {
@@ -539,26 +534,14 @@ describe('converting one document out of a library', () => {
     expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
   });
 
-  it('a photo is kept as it is, with the text read out of it beside it', async () => {
-    const { outcome, files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' }, { ocr: { texts: { 'kb/Espace Contoso/Documents/Tableau.jpg': 'Sprint 4 backlog' } } });
+  it('a photo is kept as it is, with a companion that names it and says no text was read', async () => {
+    const { outcome, files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' });
     const written = files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md') ?? '';
 
     expect(outcome.kind).toBe('converted');
     expect(written).toContain('image: ./Tableau.jpg');
-    expect(written).toContain('ocr: rapidocr (latin)');
-    expect(written).toContain('Sprint 4 backlog');
-  });
-
-  it('a photo holding no readable text still lands, with a note instead', async () => {
-    const { files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' });
-
-    expect(files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md')).toContain('No text could be read');
-  });
-
-  it('a photo whose text could not be read at all still lands, without claiming it was read', async () => {
-    const { files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' }, { ocr: { failWith: { kind: 'unavailable', message: 'paddleocr not installed' } } });
-
-    expect(files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md')).not.toContain('ocr:');
+    expect(written).toContain('No text could be read');
+    expect(written).not.toContain('ocr:');
   });
 
   it('a drawing is kept as it is, with a note telling a reader to open the file', async () => {
@@ -754,16 +737,10 @@ describe('converting one document out of a library', () => {
     expect(files.written.get('kb/Espace Contoso/Documents/Vide.pptx.md')).toContain('No text could be read');
   });
 
-  it('a photo lands with exactly the picture and its read-out text, nothing more', async () => {
-    const { outcome } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' }, { ocr: { texts: { 'kb/Espace Contoso/Documents/Tableau.jpg': 'Sprint 4 backlog' } } });
+  it('a photo lands with exactly the picture and its companion, nothing more', async () => {
+    const { outcome } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' });
 
     expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Tableau.jpg', 'kb/Espace Contoso/Documents/Tableau.jpg.md'] });
-  });
-
-  it('a photo whose OCR reads only whitespace lands with a note instead of blank text', async () => {
-    const { files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' }, { ocr: { texts: { 'kb/Espace Contoso/Documents/Tableau.jpg': '   ' } } });
-
-    expect(files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md')).toContain('No text could be read');
   });
 
   it('a drawing lands with exactly the file and its note, each named for the drawing', async () => {
@@ -934,7 +911,6 @@ describe('keeping the pictures a document embeds', () => {
     const convert = createConvertFile({
       reader: { ...plain, markdown: async (ref, options) => (options?.pictures === true ? pictured : plain).markdown(ref) },
       files,
-      ocr: createOcrFake(),
       clock: createClockFake(),
       logger: createLoggerFake(),
       progress: createProgressFake(),

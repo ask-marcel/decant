@@ -9,7 +9,6 @@ import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import type { ProgressFake } from '../test-helpers/progress-fake.ts';
 import { createConvertFile } from './convert-file.ts';
@@ -51,7 +50,7 @@ const run = async (
   const progress = createProgressFake();
   const reader = createDriveReaderFake(seeds.reader);
   const clock = createClockFake();
-  const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() });
+  const convertFile = createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() });
   const syncSite = createSyncSite({
     reader,
     files,
@@ -553,7 +552,7 @@ describe('syncing a SharePoint library into the knowledge base', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({
@@ -795,7 +794,7 @@ describe('naming the step, cause and payload behind every outcome', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({ site, drives: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -834,7 +833,7 @@ describe('naming the step, cause and payload behind every outcome', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({ site, drives, maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -957,7 +956,7 @@ describe('a site name that collides with another site already on disk', () => {
       clock: createClockFake(),
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     await syncSite({ site: incoming, drives, maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -1256,7 +1255,7 @@ describe('writing down who can open a site', () => {
     const files = createFilesFake({ texts: { [MEMBERS_PATH]: 'an older page' }, failMoveWith: { kind: 'write-failed', path: MEMBERS_PATH, message: 'locked' } });
     const reader = createDriveReaderFake();
     const clock = createClockFake();
-    const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() });
+    const convertFile = createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() });
     const writeDown = async (missed: ReadonlyArray<{ readonly path: string }>): Promise<void> => {
       handed.push(...missed.map((entry) => entry.path));
     };
@@ -1622,7 +1621,7 @@ describe('following the folders of a library', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({ site, drives: two, maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -1655,7 +1654,7 @@ describe('following the folders of a library', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({ site, drives, maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -1678,7 +1677,7 @@ describe('following the folders of a library', () => {
       clock,
       kbRoot: 'kb',
       timezone: 'UTC',
-      convertFile: createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() }),
+      convertFile: createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() }),
     });
 
     const result = await syncSite({ site, drives, maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
@@ -1966,7 +1965,7 @@ describe('an edited document whose earlier version will not move aside', () => {
     const files = createFilesFake({ texts, failMoveWith: { kind: 'write-failed', path: NOTE, message: 'held open' } });
     const reader = createDriveReaderFake(seed);
     const clock = createClockFake();
-    const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock, logger: createLoggerFake(), progress: createProgressFake() });
+    const convertFile = createConvertFile({ reader, files, clock, logger: createLoggerFake(), progress: createProgressFake() });
     const writeDown = async (missed: ReadonlyArray<{ readonly path: string }>): Promise<void> => {
       handed.push(...missed.map((entry) => entry.path));
     };

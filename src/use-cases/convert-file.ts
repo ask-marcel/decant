@@ -20,12 +20,10 @@ import type { Files, FilesError } from './ports/files.ts';
 import { placeDataPictures, placeImages } from './place-images.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
-import type { Ocr } from './ports/ocr.ts';
 
 export type ConvertFileDeps = {
   readonly reader: DriveReader;
   readonly files: Files;
-  readonly ocr: Ocr;
   readonly clock: Clock;
   readonly logger: Logger;
   readonly progress: Progress;
@@ -212,12 +210,10 @@ const withSlideText = async (context: Context, pdfPath: string): Promise<Convert
   return written.ok ? { kind: 'converted', outputs: [pdfPath, ...written.value] } : failure(written.error);
 };
 
-// A PDF with a text layer yields it straight. One without (a scan) is read by OCR from the copy on
-// disk, and only when OCR finds nothing does the note stand in for the text.
-// A scanned PDF holds pictures of its pages and no text at all, and OCR reads pictures rather than
-// PDFs: handing it the file itself only ever produced the note. So the pages are asked for and read
-// one by one, the same call and the same folder a document's diagrams already go through. The note
-// stays above them either way, because a reading of a scan is a reading and the file is the original.
+// A PDF with a text layer yields it straight. One without (a scan) holds pictures of its pages and no
+// text at all, so the note stands in for the text and the pages are asked for and linked below it, the
+// same call and the same folder a document's diagrams already go through. An agent that reads a
+// picture opens a page there.
 const pdfText = async (context: Context, ref: ItemRef, extracted: string): Promise<Result<{ readonly body: string; readonly paths: ReadonlyArray<string> }, FilesError>> => {
   if (extracted.trim().length > 0) return ok({ body: extracted, paths: [] });
   saying(context, 'reading the pages');
@@ -235,8 +231,8 @@ const convertPdf = async (context: Context): Promise<ConvertOutcome> => {
   const rawPath = `${context.dir}/${context.name}`;
   const wroteRaw = await context.deps.files.writeBytes(rawPath, raw.value);
   if (!wroteRaw.ok) return failure(wroteRaw.error);
-  // A scanned PDF is refused rather than answered with an empty body, and that refusal names the one
-  // case OCR is here for. The file is already on disk, so read its pages instead of giving up on it.
+  // A scanned PDF is refused rather than answered with an empty body. The file is already on disk, so
+  // take out its pages instead of giving up on it.
   const text = await context.deps.reader.markdown(ref);
   if (!text.ok && text.error.kind !== 'unrenderable') return failure(text.error);
   const read = await pdfText(context, ref, text.ok ? text.value : '');
@@ -246,29 +242,21 @@ const convertPdf = async (context: Context): Promise<ConvertOutcome> => {
   return written.ok ? { kind: 'converted', outputs: [rawPath, ...read.value.paths, ...written.value] } : failure(written.error);
 };
 
-const convertImage = async (context: Context): Promise<ConvertOutcome> => {
-  const raw = await context.deps.reader.bytes({ driveId: context.input.driveId, itemId: context.input.item.id });
-  if (!raw.ok) return failure(raw.error);
-  const rawPath = `${context.dir}/${context.name}`;
-  const wroteRaw = await context.deps.files.writeBytes(rawPath, raw.value);
-  if (!wroteRaw.ok) return failure(wroteRaw.error);
-  const read = await context.deps.ocr.read(rawPath);
-  const body = read.ok && read.value.text.trim().length > 0 ? read.value.text : NO_TEXT_NOTE;
-  const stamp = { ...context.stamp, image: `./${context.name}`, ocr: read.ok ? read.value.label : undefined };
-  const written = await writeMarkdown(context, `${context.name}.md`, stamp, body);
-  return written.ok ? { kind: 'converted', outputs: [rawPath, ...written.value] } : failure(written.error);
-};
-
-const convertVector = async (context: Context): Promise<ConvertOutcome> => {
+// A picture is kept as it came, with a companion that names it and a note in place of text.
+const keepPicture = async (context: Context, note: string): Promise<ConvertOutcome> => {
   const raw = await context.deps.reader.bytes({ driveId: context.input.driveId, itemId: context.input.item.id });
   if (!raw.ok) return failure(raw.error);
   const rawPath = `${context.dir}/${context.name}`;
   const wroteRaw = await context.deps.files.writeBytes(rawPath, raw.value);
   if (!wroteRaw.ok) return failure(wroteRaw.error);
   const stamp = { ...context.stamp, image: `./${context.name}` };
-  const written = await writeMarkdown(context, `${context.name}.md`, stamp, VECTOR_NOTE);
+  const written = await writeMarkdown(context, `${context.name}.md`, stamp, note);
   return written.ok ? { kind: 'converted', outputs: [rawPath, ...written.value] } : failure(written.error);
 };
+
+const convertImage = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, NO_TEXT_NOTE);
+
+const convertVector = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, VECTOR_NOTE);
 
 // The same unpacking the mail side does for a saved email: the message read out of the raw MIME, and
 // every file it carried written as a file rather than left as base64 in the middle of the text.

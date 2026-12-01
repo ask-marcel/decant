@@ -6,7 +6,6 @@ import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createConvertFile } from './convert-file.ts';
 import { createGetFile } from './get-file.ts';
@@ -45,7 +44,7 @@ const get = async (
 ): Promise<{ got: Result<Got, StepError>; files: FilesFake; reader: ReturnType<typeof createDriveReaderFake> }> => {
   const files = createFilesFake(filesSeed);
   const reader = createDriveReaderFake({ links: { [LINK]: FILE }, items: { '01QBR': item(), root: LIBRARY }, markdown: { '01QBR': '# Quarterly review' }, ...seed });
-  const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake(), pathBudget });
+  const convertFile = createConvertFile({ reader, files, clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake(), pathBudget });
   const getFile = createGetFile({ drive: reader, convertFile, kbRoot: 'kb', pathBudget });
   return { got: await getFile({ url: LINK, maxBytes }), files, reader };
 };
@@ -241,7 +240,7 @@ describe('getting one file by the address Office gives it', () => {
   const getOffice = async (seed: DriveReaderSeed = {}): Promise<{ got: Result<Got, StepError>; reader: ReturnType<typeof createDriveReaderFake> }> => {
     const files = createFilesFake();
     const reader = createDriveReaderFake({ links: {}, named, items: { '01QBR': wanted, '01OTHER': other, root: LIBRARY }, markdown: { '01QBR': '# Quarterly review' }, ...seed });
-    const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake() });
+    const convertFile = createConvertFile({ reader, files, clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake() });
     return { got: await createGetFile({ drive: reader, convertFile, kbRoot: 'kb' })({ url: OFFICE, maxBytes: 50 * 1024 * 1024 }), reader };
   };
 
