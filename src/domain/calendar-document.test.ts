@@ -55,6 +55,7 @@ describe('writing one calendar event as a document', () => {
         'categories:',
         '  - Board',
         'last_modified: "2026-09-10T15:30:00Z"',
+        'event_id: AAMkAGI-event',
         'synced_at: "2026-09-11T14:00:00Z"',
         '---',
         '',

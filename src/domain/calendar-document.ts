@@ -46,6 +46,10 @@ const stated = (value: string): string | undefined => (value.length > 0 ? value 
 // the calendar's own zone, the way the mailbox heads a message.
 const whenOf = (event: CalendarEvent, instant: string, zone: string): string => (event.allDay ? dayIn(instant, zone) : timeIn(instant, zone));
 
+// A series is named by the id of its master: the master's own, an exception's or an occurrence's
+// master. An event of no series has none.
+const seriesIdOf = (event: CalendarEvent): string | undefined => (event.kind === 'seriesMaster' ? event.id : event.seriesMasterId);
+
 const fieldsOf = (input: RenderEventInput): ReadonlyArray<FrontMatterField> => [
   ['source', input.event.webLink.length > 0 ? input.event.webLink : 'Outlook calendar'],
   ['subject', input.event.subject],
@@ -63,6 +67,8 @@ const fieldsOf = (input: RenderEventInput): ReadonlyArray<FrontMatterField> => [
   ['my_response', stated(input.event.response)],
   ['categories', input.event.categories],
   ['last_modified', stated(input.event.lastModified)],
+  ['event_id', input.event.id],
+  ['series_id', seriesIdOf(input.event)],
   ['synced_at', input.syncedAt],
 ];
 
