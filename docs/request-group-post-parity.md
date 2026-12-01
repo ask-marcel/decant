@@ -30,7 +30,7 @@ attachment too, right up to the three points where there is no group command to 
 | Mail command | Group equivalent in 2.5.0 | What is lost |
 |---|---|---|
 | `convert-mail-attachment-to-pdf` | none | A deck attached to a post gets its text, and no rendered pages beside it. The mail side writes both. |
-| `extract-mail-attachment-images` | none | A diagram inside an attached Word or Excel file does not survive. On the mail side it is extracted and OCR'd, so the text inside a picture is searchable. |
+| `extract-mail-attachment-images` | none | A diagram inside an attached Word or Excel file does not survive. On the mail side it is extracted and kept as a file with a link, so an agent can open it. |
 | `extract-sharepoint-links-in-mail` | none | A SharePoint link in a post body stays a link. On the mail side the document behind it is fetched, converted and filed once for the whole vault. |
 
 The three sit next to each other in `list-group-post-attachments` and `get-group-post-attachment`,
