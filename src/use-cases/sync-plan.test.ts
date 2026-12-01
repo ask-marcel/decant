@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { freeSegment } from '../domain/kb-path.ts';
-import { emptyPlanState, serializePlanState, withTask } from '../domain/plan-state.ts';
+import { emptyPlanState, planTaskMarks, serializePlanState, withTask } from '../domain/plan-state.ts';
 import type { Bucket, PlanTask, TaskDetails } from '../domain/planner.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -92,19 +92,27 @@ const stateOf = (
   tasks: Record<string, { file: string; fingerprint: string; title: string }>;
 } => JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
-// A state a run already stamped, so the board is not owed for being new.
+// The marks a run writes for a task of the plan as `TASKS` and `DETAILS` hold it.
+const marksOf = (taskId: 't-venue' | 't-date'): ReturnType<typeof planTaskMarks> | undefined => {
+  const listed = TASKS['plan-1'].find((one) => one.id === taskId);
+  return listed === undefined ? undefined : planTaskMarks(listed, DETAILS[taskId], []);
+};
+
+// A state a run already stamped, so the board is not owed for being new, with the ids in its pages.
 const settled = (): ReturnType<typeof emptyPlanState> =>
   withTask(
     withTask({ ...emptyPlanState(PLAN), lastRun: '2026-09-11T09:00:00Z' }, 't-venue', {
       file: `${ROOT}/To do/Book the venue.md`,
       fingerprint: fingerprintOf('t-venue'),
       title: 'Book the venue',
+      marks: marksOf('t-venue'),
     }),
     't-date',
     {
       file: `${ROOT}/Done/Pick a date.md`,
       fingerprint: fingerprintOf('t-date'),
       title: 'Pick a date',
+      marks: marksOf('t-date'),
     }
   );
 

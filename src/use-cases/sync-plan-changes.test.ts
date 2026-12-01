@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { Change } from '../domain/change-row.ts';
+import { emptyPlanState, serializePlanState, withTask } from '../domain/plan-state.ts';
 import type { Bucket, PlanTask, TaskDetails } from '../domain/planner.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -116,6 +117,44 @@ describe('the change rows of a Planner plan', () => {
     expect(rows.map((row) => [row.kind, row.what])).toEqual([['updated', ['due']]]);
   });
 
+  it('a task whose description changed gives an updated row with content', async () => {
+    const rows = await rowsAfter([VENUE], [{ task: task(), details: details({ description: 'Four rooms.', etag: 'W/"d-2"' }) }]);
+
+    expect(rows.map((row) => [row.kind, row.what])).toEqual([['updated', ['content']]]);
+  });
+
+  it('a task moved to a different bucket gives a moved row with bucket, the path it had and its earlier note in the archive', async () => {
+    const rows = await rowsAfter([VENUE], [{ task: task({ bucketId: 'b-done', etag: 'W/"t-2"' }), details: details() }]);
+
+    expect(rows).toEqual([
+      {
+        sourceKind: 'plan',
+        source: 'Offsite 2026',
+        key: 't-venue',
+        kind: 'moved',
+        what: ['bucket'],
+        who: 'unknown',
+        path: 'Planner/Offsite 2026/Done/Book the venue.md',
+        previousPath: NOTE,
+        archivePath: `_archive/2026-09-12/${NOTE}`,
+      },
+    ]);
+  });
+
+  it('a task that only changed its place in the order of its bucket gives no row', async () => {
+    const rows = await rowsAfter([VENUE], [{ task: task({ orderHint: '8585 0', etag: 'W/"t-2"' }), details: details() }]);
+
+    expect(rows).toStrictEqual([]);
+  });
+
+  it('a task gone from the plan gives a removed row with the note it had and where that note went in the archive', async () => {
+    const rows = await rowsAfter([VENUE], []);
+
+    expect(rows).toEqual([
+      { sourceKind: 'plan', source: 'Offsite 2026', key: 't-venue', kind: 'removed', what: [], who: 'unknown', path: NOTE, archivePath: `_archive/2026-09-12/${NOTE}` },
+    ]);
+  });
+
   it('a run where the plan did not change gives no row', async () => {
     const files = createFilesFake();
     await sync(files, [VENUE], { at: '2026-09-11T14:00:00Z' });
@@ -144,6 +183,22 @@ describe('the change rows of a Planner plan', () => {
 
     expect(outcome).toEqual({ ok: false, error: refused });
     expect(files.written.has(STATE_PATH)).toBe(false);
+  });
+
+  it('a store written before the ids gives no row on its first run, writes the ids in each note, and the run after it gives no row either', async () => {
+    const before = withTask({ ...emptyPlanState(PLAN), lastRun: '2026-09-11T09:00:00Z' }, 't-venue', {
+      file: `kb/${NOTE}`,
+      fingerprint: 'W/"t-1" W/"d-1"',
+      title: 'Book the venue',
+    });
+    const files = createFilesFake({ texts: { [STATE_PATH]: serializePlanState(before), [`kb/${NOTE}`]: '# Book the venue\n' } });
+    const seen = recorder(files);
+
+    await sync(files, [VENUE], { record: seen.record });
+    await sync(files, [VENUE], { record: seen.record, at: '2026-09-13T14:00:00Z' });
+
+    expect(seen.rows).toStrictEqual([]);
+    expect(files.written.get(`kb/${NOTE}`)).toContain('task_id: t-venue\nplan_id: plan-1\nbucket_id: b-todo\n');
   });
 
   it('a dry run gives no row', async () => {
