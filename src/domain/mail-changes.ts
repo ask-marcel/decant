@@ -14,16 +14,25 @@ const notePath = (record: ThreadRecord): string => `Mailbox/${record.file}`;
 // The folder of the newest mail, which is where a reader finds the thread now.
 const folderOf = (record: ThreadRecord | undefined): string | null => record?.messages?.at(-1)?.folder ?? null;
 
-// One mail on both sides: the same Graph id, or the same Message-ID under a new Graph id after a move.
-const sameMail = (left: MessageRecord, right: MessageRecord): boolean => left.id === right.id || (mailKey(left) !== '' && mailKey(left) === mailKey(right));
-
 type Pair = { readonly before: MessageRecord; readonly after: MessageRecord };
 
-const pairsOf = (before: ReadonlyArray<MessageRecord>, after: ReadonlyArray<MessageRecord>): ReadonlyArray<Pair> =>
-  after.flatMap((held) => {
-    const earlier = before.find((candidate) => sameMail(candidate, held));
+const free = (candidate: MessageRecord, pairs: ReadonlyArray<Pair>): boolean => !pairs.some((pair) => pair.before === candidate);
+
+// One mail on both sides: the same Graph id first. Then a mail with a new Graph id after a move pairs
+// by its Message-ID with a mail of before that no other pair took: a mail you sent to yourself has
+// two copies with one Message-ID, and neither of them moved.
+const pairsOf = (before: ReadonlyArray<MessageRecord>, after: ReadonlyArray<MessageRecord>): ReadonlyArray<Pair> => {
+  const same = after.flatMap((held) => {
+    const earlier = before.find((candidate) => candidate.id === held.id);
     return earlier === undefined ? [] : [{ before: earlier, after: held }];
   });
+  return after
+    .filter((held) => mailKey(held) !== '' && !same.some((pair) => pair.after === held))
+    .reduce<ReadonlyArray<Pair>>((pairs, held) => {
+      const earlier = before.find((candidate) => free(candidate, pairs) && mailKey(candidate) === mailKey(held));
+      return earlier === undefined ? pairs : [...pairs, { before: earlier, after: held }];
+    }, same);
+};
 
 // Compared as a set, the way a sweep compares them: Graph owes no order to the categories.
 const sameCategories = (left: MessageRecord, right: MessageRecord): boolean =>
