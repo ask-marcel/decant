@@ -61,6 +61,16 @@ const asSet = (texts: ReadonlyArray<string>): string => JSON.stringify(texts.toS
 export const sameMarks = (left: MessageMarks, right: MessageMarks): boolean =>
   left.folderId === right.folderId && left.flag === right.flag && left.importance === right.importance && asSet(left.categories) === asSet(right.categories);
 
+// Read or unread since, when both sides know the read state: a message recorded before the read state
+// was kept tells nothing.
+export const readChanged = (before: { readonly isRead?: boolean }, after: { readonly isRead?: boolean }): boolean =>
+  before.isRead !== undefined && after.isRead !== undefined && before.isRead !== after.isRead;
+
+// A draft keeps its id while you write it, so the time Graph last changed it is the only sign of an
+// edit. Only a draft: Graph changes that time on a mail for reasons the note does not show.
+export const draftChanged = (before: Pick<MessageRecord, 'draft' | 'modified'>, after: { readonly modified?: string }): boolean =>
+  before.draft && (before.modified ?? '') !== '' && (after.modified ?? '') !== '' && before.modified !== after.modified;
+
 // The opening words as one line a search can match: the address the sender sent rather than
 // Outlook's wrapper around it, and each run of white space one space.
 const previewOf = (text: string): string => unwrapSafelinks(text).replaceAll(/\s+/g, ' ').trim();

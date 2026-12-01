@@ -846,9 +846,10 @@ Get-Content kb/Mailbox/_meta/messages.jsonl -Encoding UTF8 | ConvertFrom-Json |
 ```
 
 decant writes a thread again when the thread gets a new message. It also writes a thread again when
-a message of the thread gets a new flag, category, importance or folder. When a folder gets a new
-name, decant writes again each thread with a message in that folder. When you only read a message,
-decant does not write its thread again.
+a message of the thread gets a new flag, category, importance or folder, when you read a message or
+mark it as unread, and when you change the text of a draft. When a folder gets a new name, decant
+writes again each thread with a message in that folder. When you only open a message that you read
+before, decant does not write its thread again.
 
 decant does not read Outbox for changes. Thus a new flag on a message in that folder does not
 write its thread again.

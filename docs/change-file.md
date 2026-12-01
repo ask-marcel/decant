@@ -144,23 +144,35 @@ write with the thread after the write.
 - `removed`: no message of the thread is left. The note went to `kb/_archive/<day>/Mailbox/...`.
 - `moved`: the only change is the folder of one or more messages.
 - `updated`: all other changes. `what` holds `new_message`, `removed_message`, `folder`, `flag`,
-  `category` and `importance`, as they apply.
+  `category`, `importance`, `read` and `draft_body`, as they apply.
+- `read`: you read a message, or you marked it as unread.
+- `draft_body`: you changed the text of a draft. A draft keeps its Graph id, so decant compares the
+  time of the last change in Graph (`lastModifiedDateTime`). Graph also changes this time for a
+  flag, a category or a read. Thus `draft_body` comes only when no other mark of the draft changed.
+  decant does not compare this time for a message that is not a draft.
 - `who`: `me` when each new message is a draft or comes from one of your addresses (the letter case
-  does not count). `other` when one or more new messages come from a different person. `unknown`
-  when there is no new message, because Graph does not tell who moved, marked or deleted a mail.
-- `when`: the received time of the newest new message. `null` when there is no new message.
+  does not count). `other` when one or more new messages come from a different person. With no new
+  message: `me` when the only change is `draft_body`, because a draft is in your mailbox. Else
+  `unknown`, because Graph does not tell who moved, marked, read or deleted a mail.
+- `when`: the received time of the newest new message. With no new message: the newest
+  `lastModifiedDateTime` of the messages that changed. `null` when Graph gave no time, for example
+  for a message that is gone.
 - No row: a thread that decant could not write, and a thread that decant wrote again with no change
   to its messages (for example, a file that a later run got).
+
+### The first run after an upgrade
+
+A state file from before decant kept the read state and the change time has no value for them.
+decant does not compare a value that it did not keep. Thus the first run with the new version does
+not write each thread again and gives no `read` or `draft_body` row. Each thread gets the values the
+next time that decant writes it. After that, a read or an edit gives its row.
 
 ### What the mailbox does not give yet
 
 These items come in a later version. The contract above does not change for them.
 
-- A change of the read state gives no row. Later: `what: ["read"]`.
-- An edited draft gives no row, because the draft keeps its id. Later: `what: ["draft_body"]`.
 - A move is a thread row. Later, one row for each mail that moved, with `kind: moved` and the
   `mailKey` of the mail as its `key`. A thread row keeps the `thread_id` as its `key`.
-- `when` is `null` for a change of marks or folder. Later: the last change time of the message.
 
 ## How a source adds its rows
 

@@ -1,7 +1,7 @@
 import type { Change, ChangeWhat, ChangeWho } from './change-row.ts';
 import type { ThreadRecord } from './mail-state.ts';
 import type { MessageRecord } from './message-record.ts';
-import { mailKey, sameMarks } from './message-record.ts';
+import { draftChanged, mailKey, readChanged, sameMarks } from './message-record.ts';
 import { compareText } from './utilities/compare-text.ts';
 
 // The rows of the mailbox: one for each thread a run wrote, keyed by the thread id, which does not
@@ -28,30 +28,48 @@ const pairsOf = (before: ReadonlyArray<MessageRecord>, after: ReadonlyArray<Mess
 const sameCategories = (left: MessageRecord, right: MessageRecord): boolean =>
   sameMarks({ ...left, folderId: '', flag: '', importance: '' }, { ...right, folderId: '', flag: '', importance: '' });
 
-// Each mark that changed on one mail or more, in a fixed order.
-const MARKS: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
+// What a mail can change besides its text, in a fixed order.
+const MARKED: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
   ['folder', ({ before, after }) => before.folderId !== after.folderId || before.folder !== after.folder],
   ['flag', ({ before, after }) => before.flag !== after.flag],
   ['category', ({ before, after }) => !sameCategories(before, after)],
   ['importance', ({ before, after }) => before.importance !== after.importance],
+  ['read', ({ before, after }) => readChanged(before, after)],
 ];
+
+// A draft edited, and nothing else changed on it: Graph also changes the time of a draft for a mark.
+const edited = (pair: Pair): boolean => draftChanged(pair.before, pair.after) && !MARKED.some(([, changed]) => changed(pair));
+
+// Each change of the thread on one mail or more, in a fixed order.
+const MARKS: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [...MARKED, ['draft_body', edited]];
 
 // You wrote a mail when it is a draft of yours or comes from one of your addresses.
 const isMine = (held: MessageRecord, own: ReadonlySet<string>): boolean => held.draft || own.has((held.from?.address ?? '').toLowerCase());
 
-const whoWrote = (added: ReadonlyArray<MessageRecord>, ownAddresses: ReadonlyArray<string>): ChangeWho => {
-  if (added.length === 0) return 'unknown';
+// Who wrote the new mails. With none, only a draft edit is surely yours: Graph does not tell who
+// moved, marked, read or deleted a mail.
+const whoWrote = (added: ReadonlyArray<MessageRecord>, what: ReadonlyArray<ChangeWhat>, ownAddresses: ReadonlyArray<string>): ChangeWho => {
+  if (added.length === 0) return what.length === 1 && what[0] === 'draft_body' ? 'me' : 'unknown';
   const own = new Set(ownAddresses.map((address) => address.toLowerCase()));
   return added.every((held) => isMine(held, own)) ? 'me' : 'other';
 };
 
-const newestOf = (added: ReadonlyArray<MessageRecord>): string | undefined =>
-  added
-    .map((held) => held.received)
+const newest = (times: ReadonlyArray<string | undefined>): string | undefined =>
+  times
+    .filter((time): time is string => (time ?? '') !== '')
     .toSorted(compareText)
     .at(-1);
 
-type Diff = { readonly what: ReadonlyArray<ChangeWhat>; readonly added: ReadonlyArray<MessageRecord>; readonly removedIds: ReadonlyArray<string> };
+// The time the newest new mail arrived, or with none, the last time Graph changed a mail that changed.
+const whenOf = (added: ReadonlyArray<MessageRecord>, changed: ReadonlyArray<Pair>): string | undefined =>
+  added.length > 0 ? newest(added.map((held) => held.received)) : newest(changed.map((pair) => pair.after.modified));
+
+type Diff = {
+  readonly what: ReadonlyArray<ChangeWhat>;
+  readonly added: ReadonlyArray<MessageRecord>;
+  readonly removedIds: ReadonlyArray<string>;
+  readonly changed: ReadonlyArray<Pair>;
+};
 
 const diffOf = (before: ThreadRecord | undefined, after: ThreadRecord): Diff => {
   const held = before?.messages ?? [];
@@ -63,7 +81,7 @@ const diffOf = (before: ThreadRecord | undefined, after: ThreadRecord): Diff => 
   const removedIds = knownIds.filter((id) => !after.messageIds.includes(id) && !pairs.some((pair) => pair.before.id === id));
   const marks = MARKS.filter(([, changed]) => pairs.some(changed)).map(([what]) => what);
   const what: ReadonlyArray<ChangeWhat> = [...(added.length > 0 ? ['new_message' as const] : []), ...(removedIds.length > 0 ? ['removed_message' as const] : []), ...marks];
-  return { what, added, removedIds };
+  return { what, added, removedIds, changed: pairs.filter((pair) => MARKS.some(([, test]) => test(pair))) };
 };
 
 const kindOf = (before: ThreadRecord | undefined, what: ReadonlyArray<ChangeWhat>): Change['kind'] => {
@@ -73,7 +91,7 @@ const kindOf = (before: ThreadRecord | undefined, what: ReadonlyArray<ChangeWhat
 
 // The row of a thread written, or none when the write changed none of its mails.
 export const threadChange = (threadId: string, before: ThreadRecord | undefined, after: ThreadRecord, ownAddresses: ReadonlyArray<string>): Change | undefined => {
-  const { what, added, removedIds } = diffOf(before, after);
+  const { what, added, removedIds, changed } = diffOf(before, after);
   if (what.length === 0) return undefined;
   const folder = folderOf(after);
   const previous = folderOf(before);
@@ -82,8 +100,8 @@ export const threadChange = (threadId: string, before: ThreadRecord | undefined,
     key: threadId,
     kind: kindOf(before, what),
     what,
-    who: whoWrote(added, ownAddresses),
-    when: newestOf(added),
+    who: whoWrote(added, what, ownAddresses),
+    when: whenOf(added, changed),
     path: notePath(after),
     ...(before === undefined || before.file === after.file ? {} : { previousPath: notePath(before) }),
     threadId,

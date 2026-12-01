@@ -211,6 +211,73 @@ describe('the rows the mailbox gives for the change file', () => {
     ]);
   });
 
+  it('a mail read since the last run writes its thread again and updates it as read, by nobody known, at the time Graph last changed the mail', async () => {
+    const { changes, inputs } = await changesOf({
+      state: filed([recorded({ isRead: false, modified: '2026-05-12T09:31:00Z' })]),
+      reader: swept([message({ isRead: true, modified: '2026-05-12T14:20:00Z' })]),
+      outcome: writes([recorded({ isRead: true, modified: '2026-05-12T14:20:00Z' })]),
+    });
+    expect(inputs).toHaveLength(1);
+    expect(changes).toEqual([
+      {
+        sourceKind: 'mailbox',
+        source: 'Mailbox',
+        key: 'thread-1',
+        kind: 'updated',
+        what: ['read'],
+        who: 'unknown',
+        when: '2026-05-12T14:20:00Z',
+        path: `Mailbox/${NOTE}`,
+        threadId: 'thread-1',
+        newMessageIds: [],
+        removedMessageIds: [],
+        folder: 'Inbox',
+        previousFolder: null,
+      },
+    ]);
+  });
+
+  // A draft keeps its id while you write it: only the time Graph last changed it tells the edit.
+  it('a draft you edited writes its thread again and updates it as a new draft body, by you, at the time of the edit', async () => {
+    const draft = { draft: true, from: fromMe, isRead: true };
+    const { changes, inputs } = await changesOf({
+      state: filed([recorded({ ...draft, modified: '2026-05-12T09:40:00Z' })]),
+      reader: swept([message({ isDraft: true, from: fromMe, isRead: true, modified: '2026-05-12T10:05:00Z' })]),
+      outcome: writes([recorded({ ...draft, modified: '2026-05-12T10:05:00Z' })]),
+    });
+    expect(inputs).toHaveLength(1);
+    expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'updated', what: ['draft_body'], who: 'me', when: '2026-05-12T10:05:00Z' })]);
+  });
+
+  // Graph changes the time of a mail for reasons decant does not show, so only a draft is written
+  // again for it.
+  it('a mail that is not a draft, with only a new change time, is not written again', async () => {
+    const { changes, inputs } = await changesOf({
+      state: filed([recorded({ isRead: true, modified: '2026-05-12T09:40:00Z' })]),
+      reader: swept([message({ isRead: true, modified: '2026-05-12T10:05:00Z' })]),
+    });
+    expect(inputs).toHaveLength(0);
+    expect(changes).toStrictEqual([]);
+  });
+
+  // A state from before this version has no read state and no change time: nothing tells what changed,
+  // so the first run writes no thread again for them, and a later write fills them in.
+  it('the first run after the upgrade writes no thread again for a read state or a change time it did not keep, and a new mail gives only its new mail', async () => {
+    const old = [recorded(), recorded({ id: 'm2', received: '2026-05-12T10:00:00Z', draft: true, from: fromMe })];
+    const now = [
+      message({ isRead: false, modified: '2026-05-12T09:35:00Z' }),
+      message({ id: 'm2', received: '2026-05-12T10:00:00Z', isDraft: true, from: fromMe, isRead: true, modified: '2026-05-12T10:01:00Z' }),
+    ];
+    const quiet = await changesOf({ state: filed(old), reader: swept(now) });
+    expect(quiet.inputs).toHaveLength(0);
+    expect(quiet.changes).toStrictEqual([]);
+
+    const reply = { id: 'm3', received: '2026-05-13T09:00:00Z' };
+    const after = [recorded({ isRead: false, modified: '2026-05-12T09:35:00Z' }), recorded({ ...old[1], isRead: true, modified: '2026-05-12T10:01:00Z' }), recorded(reply)];
+    const { changes } = await changesOf({ state: filed(old), reader: swept([...now, message(reply)]), outcome: writes(after) });
+    expect(changes).toEqual([expect.objectContaining({ kind: 'updated', what: ['new_message'], newMessageIds: ['m3'] })]);
+  });
+
   it('a mail deleted from a thread that keeps another updates the thread with the id of the mail gone', async () => {
     const second = { id: 'm2', received: '2026-05-13T10:00:00Z' };
     const { changes } = await changesOf({
