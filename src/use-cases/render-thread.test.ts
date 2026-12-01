@@ -334,20 +334,6 @@ describe('writing one conversation as one file', () => {
     expect(written).toEqual([THREAD_FILE]);
   });
 
-  // The whole point of reading a picture at all: a signature block holds the sender's company and
-  // phone number, and a thread that shows the picture but hides its words makes a reader open a
-  // second document for them. Quoted, so it reads as text lifted off a picture.
-  it('what was read out of a picture is shown in the thread, under the picture', async () => {
-    const pasted = [{ id: 'sig', name: 'logo.png', contentType: 'image/png', size: 64 * 1024, isInline: true, contentId: 'logo.png@01DC1234' }];
-    const texts = { 'kb/Mailbox/_inline/logo-3d8c205c.png': 'Nina Alder\nAlder Consulting\n+31618225472' };
-    const { files } = await run({
-      reader: { conversations: { [CONV]: [message({ hasAttachments: false })] }, bodies: { m1: '\\[inline image: logo.png\\]' }, attachments: { m1: pasted } },
-      ocr: { texts },
-    });
-
-    expect(files.written.get(THREAD_FILE)).toContain(`![logo.png](../../_inline/logo-3d8c205c.png)\n\n${NOTE}\n\n> Nina Alder\n> Alder Consulting\n> +31618225472`);
-  });
-
   const SIGNATURE = `${INLINE_STORE}/logo-3d8c205c.png`;
   const storedPicture = (text?: string): Record<string, AttachmentRecord> => ({
     [contentHash(bytesOf('sig'))]: { name: 'logo-3d8c205c.png', paths: [SIGNATURE], primary: SIGNATURE, media: [], text },
@@ -365,16 +351,6 @@ describe('writing one conversation as one file', () => {
     expect(files.written.get(THREAD_FILE)).toContain(`![logo.png](../../_inline/logo-3d8c205c.png)\n\n${NOTE}\n\n> Nina Alder`);
   });
 
-  // Self-healing rather than silently wordless: a run from before pictures carried their reading
-  // left records with no text, and honouring one would show the picture in this thread with nothing
-  // under it, a loss no later run would ever repair. Converting again costs one fetch.
-  it('a picture stored before the words were kept is read again rather than shown wordless', async () => {
-    const { files } = await run({ reader: showing, attachments: storedPicture(), ocr: { texts: { [SIGNATURE]: 'Nina Alder' } } });
-
-    expect(files.binary.has(SIGNATURE)).toBe(true);
-    expect(files.written.get(THREAD_FILE)).toContain('> Nina Alder');
-  });
-
   // A picture read with no words, too small to be read, or met while OCR is off is as stored as one
   // with words: taken for new, it was fetched and written again by each thread that showed it, under
   // each name it came by, and a mailbox held one copy of a logo per name.
@@ -389,26 +365,6 @@ describe('writing one conversation as one file', () => {
     expect(Object.values(storeOf(first.outcome)).map((record) => record.text)).toStrictEqual(['']);
     expect(again.files.binary.size).toBe(0);
     expect(again.files.written.get(THREAD_FILE)).toContain('![image001.png](../../_inline/logo-3d8c205c.png)');
-  });
-
-  it('a picture too small to be read is stored as read; one OCR could not read, or failed on, is read again later', async () => {
-    const small = [{ id: 'sig', name: 'image001.png', contentType: 'image/png', size: 2 * 1024, isInline: true, contentId: 'image001.png@01DC1234' }];
-    const tiny = await run({ reader: { ...showingRenamed, attachments: { m1: small } } });
-    const absent = await run({ reader: showing, ocr: { failWith: { kind: 'unavailable', message: 'rapidocr will not start' } } });
-    const failed = await run({ reader: showing, ocr: { failWith: { kind: 'failed', message: 'the model stopped' } } });
-
-    expect(Object.values(storeOf(tiny.outcome)).map((record) => record.text)).toStrictEqual(['']);
-    expect(Object.values(storeOf(absent.outcome)).map((record) => record.text)).toStrictEqual([undefined]);
-    expect(Object.values(storeOf(failed.outcome)).map((record) => record.text)).toStrictEqual([undefined]);
-  });
-
-  // Read again once, under the name it was stored under, so the store holds one copy however many
-  // names the picture comes by.
-  it('a picture stored before the words were kept is read again under the name it was stored under', async () => {
-    const { files } = await run({ reader: showingRenamed, attachments: storedPicture(), ocr: { texts: { [SIGNATURE]: 'Nina Alder' } } });
-
-    expect([...files.binary.keys()]).toStrictEqual([SIGNATURE]);
-    expect(files.written.get(THREAD_FILE)).toContain('![image001.png](../../_inline/logo-3d8c205c.png)');
   });
 
   // A name in a thread's own folder is free only there: the shared folder keeps the content address in

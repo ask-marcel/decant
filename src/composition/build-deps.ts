@@ -264,7 +264,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
   const syncSite = createSyncSite({ reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
-  const convertAttachment = createConvertAttachment({ reader: mail, files, ocr, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
+  const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
   // Hoisted only to keep the call below on one line: Bun reports the inner lines of a multi-line
   // expression as never executed, so splitting it reads as coverage lost. See the comment further
   // down and the journal entry for the same trap in `progress-bar.ts`.
@@ -311,7 +311,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // same converters with the group reader underneath them, and a renderer per group because each
   // one writes into its own folder.
   const group = given(overrides.group, () => createGroupReaderFromCall(createMarcelCall(api), child.bytes));
-  const convertGroupAttachment = createConvertAttachment({ reader: group, files, ocr, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
+  const convertGroupAttachment = createConvertAttachment({ reader: group, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
   const renderGroupThreadFor = (root: string, name: string): ReturnType<typeof createRenderThread> =>
     createRenderThread({
       reader: group,

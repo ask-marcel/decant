@@ -8,7 +8,6 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { INLINE_STORE, message } from '../test-helpers/thread-harness.ts';
 import { createConvertAttachment } from './convert-attachment.ts';
@@ -45,7 +44,7 @@ describe('threads written side by side', () => {
     const logger = createLoggerFake();
     const drive = createDriveReaderFake();
     const progress = createProgressFake();
-    const real = createConvertAttachment({ reader, files, ocr: createOcrFake(), logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown });
+    const real = createConvertAttachment({ reader, files, logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown });
     return createRenderThread({
       reader,
       drive,

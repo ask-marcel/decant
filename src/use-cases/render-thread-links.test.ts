@@ -8,7 +8,6 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { CONV, LINK_BODIES, ROOT, THREAD_FOLDER, THREAD_ID, message } from '../test-helpers/thread-harness.ts';
 import { createConvertAttachment } from './convert-attachment.ts';
@@ -62,7 +61,7 @@ describe('a thread written again and the documents it links to', () => {
       mailboxRoot: 'kb/Mailbox',
       timezone: 'Europe/Paris',
       pathBudget: over.pathBudget,
-      convertAttachment: createConvertAttachment({ reader, files, ocr: createOcrFake(), logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
+      convertAttachment: createConvertAttachment({ reader, files, logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
       convertFile: createConvertFile({ reader: drive, files, clock: createClockFake(), logger, progress, pathBudget: over.pathBudget }),
     });
     const result = await render({
