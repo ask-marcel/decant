@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { Change } from '../domain/change-row.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
+import { emptyTodoState, serializeTodoState, withTask } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -167,6 +168,18 @@ describe('the change rows of a Microsoft To Do list', () => {
 
     expect(outcome).toEqual({ ok: false, error: refused });
     expect(files.written.has(STATE_PATH)).toBe(false);
+  });
+
+  it('a store written before the ids gives no row on its first run, writes the ids in each note, and the run after it gives no row either', async () => {
+    const before = withTask(emptyTodoState(LIST.id, LIST.name), 'AAMkAGI-task', { file: `kb/${NOTE}`, lastModified: '2026-09-08T16:20:11Z', title: 'Book the venue' });
+    const files = createFilesFake({ texts: { [STATE_PATH]: serializeTodoState(before), [`kb/${NOTE}`]: '# Book the venue\n' } });
+    const seen = recorder(files);
+
+    await sync(files, [task()], { record: seen.record });
+    await sync(files, [task()], { record: seen.record, at: '2026-09-10T14:00:00Z' });
+
+    expect(seen.rows).toStrictEqual([]);
+    expect(files.written.get(`kb/${NOTE}`)).toContain('task_id: AAMkAGI-task\nlist_id: list-1\n');
   });
 
   it('a dry run gives no row', async () => {
