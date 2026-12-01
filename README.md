@@ -784,12 +784,14 @@ the top. Each line shows the day of that message, the subject as a link, and the
 message. In `_meta/threads.jsonl`, `first_message` and `last_message` give the time of the first
 message and of the last message of each thread.
 
-Each message in a thread note starts with a heading and one line of data:
+Each message in a thread note starts with a heading, one line of data and one line of ids:
 
 ```
 ## 2026-05-12 11:31 — Jane Doe to Valerie FAIRBANKS; cc Li Wei
 
-from jane@contoso.com · to valerie@contoso.com · cc li.wei@northwind.example · folder Inbox · flag open · importance high · categories Blue category
+from jane@contoso.com · to valerie@contoso.com · cc li.wei@northwind.example · folder Inbox · unread · flag open · importance high · categories Blue category
+
+message_id `AAMkAGI2...` · internet_message_id `<AM0PR04MB6f21@contoso.com>` · web_link `https://outlook.office365.com/owa/?ItemID=...`
 ```
 
 The heading gives the time in the zone of the knowledge base, the sender, the names in To and the
@@ -799,9 +801,16 @@ sender.
 
 The line of data gives the addresses, the folder of the message, the flag (`open` or `complete`),
 the importance and the categories. It has only the parts that have a value, and it shows the
-importance only when it is high or low. For a draft, the line has `not sent` after the folder.
+importance only when it is high or low. For a draft, the line has `not sent` after the folder. For
+a message that you did not read, the line has `unread` after the folder. A message that you read has
+no word for its read state.
 decant does not know the name of a subfolder of Outbox. Thus a message in such a subfolder has no
 folder in its line.
+
+The line of ids gives the Graph id of the message (`message_id`), its RFC `Message-ID`
+(`internet_message_id`) and the address that opens it in Outlook on the web (`web_link`). The
+`Message-ID` does not change when the message moves to a different folder. The Graph id changes. A
+post in a group inbox has no line of ids.
 
 `_meta/messages.jsonl` has one line for each message of each thread, in the sequence of the time of
 the messages. Each run writes the file again from the state. The fields are:
@@ -822,6 +831,11 @@ the messages. Each run writes the file again from the state. The fields are:
 | `note` | The path of the thread note from `kb/`. |
 | `position` | The place of the message in its thread, for example `2/5`. |
 | `thread_id`, `message_id`, `internet_message_id` | The thread id, the Graph id and the RFC `Message-ID`. |
+| `is_read` | `true` when you read the message, `false` when you did not. `null` when decant does not know yet: see below. |
+| `web_link` | The address that opens the message in Outlook on the web. Empty when decant does not know it yet. |
+
+decant wrote the threads of an earlier version with no read state and no `web_link`. A message of
+such a thread has `is_read: null` and an empty `web_link` until decant writes its thread again.
 
 For example, this PowerShell command shows the mail that you received on the day before today:
 

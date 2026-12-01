@@ -127,6 +127,9 @@ describe('indexing each message the mailbox holds', () => {
     preview: 'Hi Valerie, the figures are attached.',
     attachments: ['Contrat.docx'],
     linked: ['Rapport.docx'],
+    isRead: false,
+    modified: '2026-05-12T09:35:00Z',
+    webLink: 'https://outlook.office365.com/owa/?ItemID=m1',
     ...over,
   });
   const holding = (messages: ReadonlyArray<MessageRecord> | undefined, ownAddresses: ReadonlyArray<string> = []): ReturnType<typeof emptyMailboxState> => ({
@@ -162,6 +165,8 @@ describe('indexing each message the mailbox holds', () => {
         thread_id: 'd9f4e0a3c1',
         message_id: 'm1',
         internet_message_id: '<AM0PR04MB6f21@contoso.com>',
+        is_read: false,
+        web_link: 'https://outlook.office365.com/owa/?ItemID=m1',
       },
       expect.objectContaining({ date: '2026-05-14', time: '00:30', utc: '2026-05-13T22:30:00Z', to: [], cc_emails: [], position: '2/2', message_id: 'm2' }),
     ]);
@@ -177,6 +182,14 @@ describe('indexing each message the mailbox holds', () => {
     expect(directions([recorded({ draft: true })])).toEqual(['draft']);
     expect(directions([recorded({ from: { name: 'Li Wei', address: 'li.wei@northwind.example' } })])).toEqual(['received']);
     expect(directions([recorded({ from: undefined })])).toEqual(['received']);
+  });
+
+  // A thread written before decant kept the read state does not know it until it is written again:
+  // the line says so rather than calling the mail read or unread.
+  it('a message recorded before the read state was kept is neither read nor unread, and has no link', () => {
+    const [row] = messageRows(holding([recorded({ isRead: undefined, modified: undefined, webLink: undefined })]), 'UTC');
+
+    expect(row).toMatchObject({ is_read: null, web_link: '' });
   });
 
   it('a message with no sender and no time leaves those fields empty, and a flag marked complete says so', () => {

@@ -31,6 +31,13 @@ export type MessageRecord = MessageMarks & {
   // The names of the files it carried, and of the documents it linked to, as the sender gave them.
   readonly attachments: ReadonlyArray<string>;
   readonly linked: ReadonlyArray<string>;
+  // Absent for a message recorded before the read state was kept: such a message is neither read nor
+  // unread until its thread is written again.
+  readonly isRead?: boolean;
+  // When Graph last changed the message, and where Outlook opens it. Empty or absent when recorded
+  // before they were kept.
+  readonly modified?: string;
+  readonly webLink?: string;
 };
 
 // What the thread's render knows of a message beyond the message itself.
@@ -72,6 +79,9 @@ export const messageRecordOf = (message: MailMessage, carried: Carried): Message
   preview: previewOf(message.preview ?? ''),
   attachments: carried.attachments,
   linked: carried.linked,
+  isRead: message.isRead,
+  modified: message.modified ?? '',
+  webLink: message.webLink ?? '',
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -111,6 +121,9 @@ const recordOf = (raw: unknown): ReadonlyArray<MessageRecord> => {
       preview: textOf(raw, 'preview'),
       attachments: textsOf(raw['attachments']),
       linked: textsOf(raw['linked']),
+      isRead: typeof raw['isRead'] === 'boolean' ? raw['isRead'] : undefined,
+      modified: typeof raw['modified'] === 'string' ? raw['modified'] : undefined,
+      webLink: typeof raw['webLink'] === 'string' ? raw['webLink'] : undefined,
     },
   ];
 };
