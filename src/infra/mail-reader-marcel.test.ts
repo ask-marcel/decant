@@ -69,12 +69,16 @@ describe('reading a mailbox through the ask-marcel library', () => {
     expect('filter' in (recorded[1]?.params ?? {})).toBe(false);
   });
 
+  // Whether a mail was read and when Graph last changed it are what tells a read mail and an edited
+  // draft apart from a mail left as it was.
   it('a sweep asks only for the fields the run needs', async () => {
     const { reader, recorded } = readerFor({ 'list-mail-folder-messages-delta': ok({ value: [] }) });
 
     await reader.folderDelta('AAMk1');
 
-    expect(recorded[0]?.params['select']).toBe('id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance');
+    expect(recorded[0]?.params['select']).toBe(
+      'id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance,isRead,lastModifiedDateTime'
+    );
   });
 
   it('the cursor closing a sweep comes back ready for the next run', async () => {
@@ -118,7 +122,7 @@ describe('reading a mailbox through the ask-marcel library', () => {
     await reader.conversation('conv-1');
 
     expect(recorded[0]?.params['select']).toBe(
-      'id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance,ccRecipients,internetMessageId,isDraft,bodyPreview'
+      'id,conversationId,subject,receivedDateTime,hasAttachments,from,toRecipients,parentFolderId,flag,categories,importance,isRead,lastModifiedDateTime,ccRecipients,internetMessageId,isDraft,bodyPreview,webLink'
     );
   });
 

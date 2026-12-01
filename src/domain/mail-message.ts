@@ -29,6 +29,12 @@ export type MailMessage = {
   readonly isDraft?: boolean;
   // The opening words of the body, as Graph cuts them.
   readonly preview?: string;
+  // Absent on a post of a group inbox, which has no read state, and when Graph gave none.
+  readonly isRead?: boolean;
+  // When Graph last changed the message: a read, a mark, a move, or an edit of a draft.
+  readonly modified?: string;
+  // Where Outlook on the web opens the message.
+  readonly webLink?: string;
 };
 
 // How a flag reads in a note and in the message index: `open` while it waits, `complete` once done,
@@ -91,6 +97,9 @@ export const parseMessage = (raw: unknown): MailMessage | undefined => {
     internetMessageId: textOf(raw, 'internetMessageId'),
     isDraft: raw['isDraft'] === true,
     preview: textOf(raw, 'bodyPreview'),
+    isRead: typeof raw['isRead'] === 'boolean' ? raw['isRead'] : undefined,
+    modified: textOf(raw, 'lastModifiedDateTime'),
+    webLink: textOf(raw, 'webLink'),
   };
 };
 

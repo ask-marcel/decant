@@ -39,7 +39,20 @@ describe('reading a message out of a mailbox sweep', () => {
       internetMessageId: '',
       isDraft: false,
       preview: '',
+      modified: '',
+      webLink: '',
     });
+  });
+
+  // What a reader of the note and of the message index needs to act on a mail: whether it was read,
+  // when Graph last changed it, and where Outlook opens it.
+  it('a message carries whether it was read, when Graph last changed it and its Outlook link, and a read state that is not true or false is not known', () => {
+    const link = 'https://outlook.office365.com/owa/?ItemID=AAMkADk0&exvsurl=1&viewmodel=ReadMessageItem';
+    const parsed = parseMessage({ ...rawMessage, isRead: false, lastModifiedDateTime: '2026-07-23T14:02:11Z', webLink: link });
+
+    expect(parsed).toMatchObject({ isRead: false, modified: '2026-07-23T14:02:11Z', webLink: link });
+    expect(parseMessage({ ...rawMessage, isRead: true })?.isRead).toBe(true);
+    expect(parseMessage({ ...rawMessage, isRead: 'yes' })?.isRead).toBeUndefined();
   });
 
   // What a search finds a message by besides who wrote it: where it sits, whether it is flagged, how
