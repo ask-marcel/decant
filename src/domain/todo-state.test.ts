@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { emptyTodoState, parseTodoState, planTaskFiles, serializeTodoState, todoRootName, todoWorklist, withTask, withoutTask } from './todo-state.ts';
+import { emptyTodoState, parseTodoState, planTaskFiles, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from './todo-state.ts';
 import type { TodoTask } from './todo-task.ts';
 
 const task = (id: string, lastModified: string): TodoTask => ({
@@ -19,13 +19,18 @@ const task = (id: string, lastModified: string): TodoTask => ({
 
 const ROOT = 'kb/To Do/Tasks';
 
-// Two tasks with no due day, each written where this layout files it.
+// Two tasks with no due day, each written where this layout files it, with the ids in their notes.
 const seeded = (): ReturnType<typeof emptyTodoState> =>
-  withTask(withTask(emptyTodoState('list-1', 'Tasks'), 'a', { file: 'kb/To Do/Tasks/undated/a.md', lastModified: '2026-09-01T09:00:00Z', title: 'a' }), 'b', {
-    file: 'kb/To Do/Tasks/undated/b.md',
-    lastModified: '2026-09-02T09:00:00Z',
-    title: 'b',
-  });
+  withTask(
+    withTask(emptyTodoState('list-1', 'Tasks'), 'a', {
+      file: 'kb/To Do/Tasks/undated/a.md',
+      lastModified: '2026-09-01T09:00:00Z',
+      title: 'a',
+      marks: taskMarks(task('a', '2026-09-01T09:00:00Z')),
+    }),
+    'b',
+    { file: 'kb/To Do/Tasks/undated/b.md', lastModified: '2026-09-02T09:00:00Z', title: 'b', marks: taskMarks(task('b', '2026-09-02T09:00:00Z')) }
+  );
 
 describe('what a To Do list run remembers between runs', () => {
   it('a list is shelved under the same heading the picker offered it under', () => {
@@ -37,7 +42,12 @@ describe('what a To Do list run remembers between runs', () => {
   });
 
   it('a task recorded once is found again by its id, with the file it wrote', () => {
-    expect(seeded().tasks['a']).toEqual({ file: 'kb/To Do/Tasks/undated/a.md', lastModified: '2026-09-01T09:00:00Z', title: 'a' });
+    expect(seeded().tasks['a']).toEqual({
+      file: 'kb/To Do/Tasks/undated/a.md',
+      lastModified: '2026-09-01T09:00:00Z',
+      title: 'a',
+      marks: taskMarks(task('a', '2026-09-01T09:00:00Z')),
+    });
   });
 
   it('a task forgotten leaves the rest of the ledger where it was', () => {
@@ -115,7 +125,9 @@ describe('deciding what a To Do run owes', () => {
   it('a task the list no longer holds is put aside, named by the file it left behind', () => {
     const work = todoWorklist(ROOT, seeded(), [task('a', '2026-09-01T09:00:00Z')]);
 
-    expect(work.archive).toEqual([{ id: 'b', record: { file: 'kb/To Do/Tasks/undated/b.md', lastModified: '2026-09-02T09:00:00Z', title: 'b' } }]);
+    expect(work.archive).toEqual([
+      { id: 'b', record: { file: 'kb/To Do/Tasks/undated/b.md', lastModified: '2026-09-02T09:00:00Z', title: 'b', marks: taskMarks(task('b', '2026-09-02T09:00:00Z')) } },
+    ]);
   });
 });
 

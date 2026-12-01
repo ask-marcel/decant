@@ -101,7 +101,8 @@ export const withoutTask = (state: TodoState, taskId: string): TodoState => ({
 // leaves out), so the list is read whole every run and the ledger says what is new. Reading it whole
 // is also what makes a deleted task visible, which a delta's removals report only once.
 // A task is written when it changed at the source, and when the file it belongs in is not the one it
-// is in, which a new due day does; one out of tries on this version is left alone.
+// is in, which a new due day does, and when its note has no ids yet; one out of tries on this version
+// is left alone.
 export type TodoWork = { readonly write: ReadonlyArray<PlannedTask>; readonly archive: ReadonlyArray<{ readonly id: string; readonly record: TaskRecord }> };
 
 // Oldest first, so a run that stops leaves a prefix of the list rather than a scattering of it, and so
@@ -114,7 +115,7 @@ export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArra
   return {
     write: planTaskFiles(root, tried, state, budget).filter(({ task, file }) => {
       const record = state.tasks[task.id];
-      return record?.lastModified !== task.lastModified || record.file !== file;
+      return record?.lastModified !== task.lastModified || record.file !== file || record.marks === undefined;
     }),
     archive: Object.entries(state.tasks).flatMap(([id, record]) => (listed.has(id) ? [] : [{ id, record }])),
   };
