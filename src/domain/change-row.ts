@@ -6,7 +6,22 @@ export type ChangeKind = 'added' | 'updated' | 'moved' | 'removed' | 'pruned';
 // Whether the signed-in user made the change. `unknown` when the source does not say who did.
 export type ChangeWho = 'me' | 'other' | 'unknown';
 
-export type ChangeWhat = 'new_message' | 'removed_message' | 'folder' | 'flag' | 'category' | 'importance' | 'read' | 'draft_body' | 'status' | 'due' | 'reply' | 'content';
+export type ChangeWhat =
+  | 'new_message'
+  | 'removed_message'
+  | 'folder'
+  | 'flag'
+  | 'category'
+  | 'importance'
+  | 'read'
+  | 'draft_body'
+  | 'status'
+  | 'due'
+  | 'reply'
+  | 'content'
+  | 'time'
+  | 'response'
+  | 'bucket';
 
 // The fields every source fills, then the fields of one kind of source. A source-specific field
 // left undefined is not written; one set to null is written as null.
