@@ -66,18 +66,12 @@ export type LinkedRecord = { readonly paths: ReadonlyArray<string> };
 // message carrying the same attachment points at the same one without converting it again.
 // `media` is the subset of `paths` holding pictures taken out of the document itself. They are files
 // this run wrote, so the record names them, but they are not what the message carried.
-// `text` is set only for a picture shown inside a message body, which is stored once for the whole
-// mailbox and read into every thread that shows it. It is remembered here because no document holds
-// it any more: the words live in the threads, and a second thread meeting the same picture would
-// otherwise have nothing to put under it. Empty, the picture holds no words, is too small to hold any,
-// or the run turned OCR off; absent, it was stored before readings were kept, or OCR could not run or
-// failed on it, and it is read again.
+// A record written by an older version can hold `text`, the words OCR read in a picture. It is not read.
 export type AttachmentRecord = {
   readonly name: string;
   readonly paths: ReadonlyArray<string>;
   readonly primary: string;
   readonly media: ReadonlyArray<string>;
-  readonly text?: string;
 };
 
 // Bumped whenever the shape below, or the layout it describes, changes. A file written by another
@@ -201,7 +195,6 @@ export const attachmentOf = (entry: Record<string, unknown>): AttachmentRecord =
     paths,
     primary: posixPath(readString(entry, 'primary') ?? paths[0] ?? ''),
     media: pathList(entry['media']),
-    text: readString(entry, 'text'),
   };
 };
 

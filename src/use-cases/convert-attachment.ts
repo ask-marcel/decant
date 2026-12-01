@@ -65,7 +65,6 @@ export type AttachmentOutcome =
       readonly outputs: ReadonlyArray<string>;
       readonly primary: string;
       readonly media: ReadonlyArray<string>;
-      readonly text?: string;
       readonly leftOut?: ArchiveCut;
     }
   | { readonly kind: 'skipped'; readonly reason: SkipReason }
@@ -140,9 +139,8 @@ const asSlides = async (context: Context): Promise<AttachmentOutcome> => {
 };
 
 // What a conversion that keeps the file itself reads out of it: the text for its document, the stamp,
-// for a picture what a thread shows under it when no document is written, and the pictures written
-// beside the document on the way, the pages of a scan.
-type Rendering = { readonly text: string; readonly stamp: DocumentStamp; readonly shown?: string; readonly media?: ReadonlyArray<string> };
+// and the pictures written beside the document on the way, the pages of a scan.
+type Rendering = { readonly text: string; readonly stamp: DocumentStamp; readonly media?: ReadonlyArray<string> };
 
 const rawAndMarkdown = async (context: Context, body: (rawPath: string) => Promise<Result<Rendering, FilesError>>): Promise<AttachmentOutcome> => {
   const raw = await context.deps.reader.attachmentBytes(context.input.messageId, context.input.attachment.id);
@@ -154,14 +152,8 @@ const rawAndMarkdown = async (context: Context, body: (rawPath: string) => Promi
   if (!reading.ok) return failure(reading.error);
   const rendered = reading.value;
   // The file itself is the only output, and it is its own primary: there is no document for a
-  // caller to be pointed at, only the picture and the text handed back with it.
-  // The note stands in for text in a document, where a file holding nothing needs to say so. Under
-  // a picture in a thread it is worse than silence: it tells a reader to open a file beside a note
-  // that no longer exists, once per picture, down a thread of signatures nobody could read.
-  if (context.input.textOnly === true) {
-    const read = rendered.shown ?? (rendered.text === NO_TEXT_NOTE ? undefined : rendered.text);
-    return { kind: 'converted', outputs: [rawPath], primary: rawPath, media: [], text: read };
-  }
+  // caller to be pointed at, only the picture.
+  if (context.input.textOnly === true) return { kind: 'converted', outputs: [rawPath], primary: rawPath, media: [] };
   const written = await writeMarkdown(context, rendered.stamp, rendered.text);
   return written.ok ? converted_({ ...written.value, media: [...written.value.media, ...(rendered.media ?? [])] }, [rawPath]) : failure(written.error);
 };
@@ -189,9 +181,9 @@ const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
     return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media }) : read;
   });
 
-// A picture is kept as it came, with a note in place of text. Shown in a body, it has nothing under it.
+// A picture is kept as it came, with a note in place of text.
 const asImage = async (context: Context): Promise<AttachmentOutcome> =>
-  rawAndMarkdown(context, async () => ok({ text: NO_TEXT_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` }, shown: '' }));
+  rawAndMarkdown(context, async () => ok({ text: NO_TEXT_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` } }));
 
 // A workbook is read for its cell text and kept as it came, because the reading is all the markdown
 // can hold: a formula, a second sheet and a chart are in the file and nowhere else. The text is

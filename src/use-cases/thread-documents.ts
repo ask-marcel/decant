@@ -61,7 +61,6 @@ const carriedBy = (here: string, cards: string, files: ReadonlyArray<MessageFile
       // shown in the body, whether or not a placeholder claimed it, so it is never listed.
       path: pathBetween(here, `${cards}/${cardNameOf(file)}`),
       picture: pictureOf(here, file),
-      text: file.text,
       note: file.note,
     },
   }));

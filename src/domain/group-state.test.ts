@@ -72,7 +72,7 @@ describe('remembering what a group inbox run already filed', () => {
       ...emptyGroupState('0d3b-group', 'Northwind Leadership Team'),
       linked: { 'https://tenant.sharepoint.com/sites/X/Spec.docx': { paths: ['_linked/2026-07-20/Spec.docx.md'] } },
       attachments: {
-        'sha256-abc': { name: 'Deck.pptx', paths: ['_attachments/Deck.pptx.md', '_attachments/Deck.pptx.pdf'], primary: '_attachments/Deck.pptx.md', media: [], text: undefined },
+        'sha256-abc': { name: 'Deck.pptx', paths: ['_attachments/Deck.pptx.md', '_attachments/Deck.pptx.pdf'], primary: '_attachments/Deck.pptx.md', media: [] },
       },
     };
 
