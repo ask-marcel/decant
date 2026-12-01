@@ -192,6 +192,47 @@ next time that decant writes it. After that, a read or an edit gives its row.
 - A mail with no `internetMessageId` has no key. When it moves, its thread gives one new id and one
   removed id, not a mail row.
 
+## The rows of the calendar, To Do and Planner
+
+The three sources give rows in the same way. Each source gives one row for each event or task that
+a run adds, changes or removes.
+
+| | Calendar | To Do | Planner |
+|---|---|---|---|
+| `source` | `Calendar` | The name of the list | The title of the plan |
+| `key` | The Graph id of the event | The Graph id of the task | The Graph id of the task |
+| `when` | `lastModifiedDateTime` of the event | `lastModifiedDateTime` of the task | `null`: Graph gives no change time for a Planner task |
+| `what` | `time`, `status`, `response`, `content` | `status`, `due`, `content` | `status`, `due`, `bucket`, `content` |
+
+- `who` is always `unknown`. Graph does not give the last modifier of an event, a To Do task or a
+  Planner task.
+- `added`: the item is new in `kb/`. `what` is empty.
+- `updated`: a value that the note shows changed. `content` is a change of a value that no other
+  value of `what` covers, for example the title, the text or the attendees. If the note moved,
+  `previous_path` gives the note before the run.
+- `moved`: a Planner task is in a different bucket, with `what: ["bucket"]`, and nothing else
+  changed. A task with the same bucket and a new path also gives `moved`, with `what` empty. This
+  occurs, for example, after you rename its bucket or its plan.
+- `removed`: the item is gone at the source. `when` is `null`.
+- `archive_path`: where the earlier note went under `kb/_archive/`. To Do moves the earlier note of
+  a task there before each write. The calendar and Planner move a note there only when its path
+  changes or when the item is removed. When they write a note again at the same path,
+  `archive_path` is `null`.
+- No row: a change that the note does not show (for example, a new order of the cards in a bucket),
+  and a note that decant writes again only for its links or its ids.
+- Each To Do list is its own source. Thus a task that moves to a different list gives one `removed`
+  row in the old list and one `added` row in the new list. decant does not pair the two rows. The
+  id of an event stays the same while the event stays in the default calendar. The id of a Planner
+  task stays the same when it moves to a different bucket.
+
+### The first run after the ids
+
+A state file from a version before the rows holds no values to compare. The first run after the
+upgrade writes each note of these three sources again, to add the ids in its front matter. This
+run gives no row for these notes, because nothing changed in Microsoft 365. It gives the rows of
+the real changes only. A real change to an item that the run cannot compare gives
+`what: ["content"]`. To get each event, the calendar reads each event of its state one time.
+
 ## How a source adds its rows
 
 1. Take `recordChanges` (type `RecordChanges`, `src/use-cases/ports/record-changes.ts`) in the

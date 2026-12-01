@@ -15,6 +15,7 @@ import type { RunSyncInput } from './run-sync.ts';
 import type { Reach } from '../domain/sync-window.ts';
 import type { RunSummary, SourceRun, SyncSiteInput } from './sync-site.ts';
 import type { SyncMailboxInput } from './sync-mailbox.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 
 const sites = [
@@ -94,6 +95,8 @@ const run = async (
   listsRuns: string[];
   planRuns: string[];
   mailboxRuns: SyncMailboxInput[];
+  // The place to record its rows that the calendar, each To Do list and each plan were handed.
+  rowsHandedTo: Array<{ source: string; recordChanges?: RecordChanges }>;
   // The day each source that keeps a history was handed, in the order they ran.
   reached: Array<{ kind: string; since?: string }>;
   reported: Array<{ ran: ReadonlyArray<SourceRun>; dryRun: boolean; stopped?: string }>;
@@ -120,6 +123,7 @@ const run = async (
   const planRuns: string[] = [];
   const remembered: Array<ReadonlyArray<{ id: string; name: string; webUrl: string }>> = [];
   const mailboxRuns: SyncMailboxInput[] = [];
+  const rowsHandedTo: Array<{ source: string; recordChanges?: RecordChanges }> = [];
   const rememberedSince: Reach[] = [];
   const reached: Array<{ kind: string; since?: string }> = [];
   const reported: Array<{ ran: ReadonlyArray<SourceRun>; dryRun: boolean; stopped?: string }> = [];
@@ -138,6 +142,7 @@ const run = async (
     groups: { listGroups: async () => (seeds.failGroups === true ? err({ kind: 'permanent' as const, message: 'ErrorAccessDenied' }) : ok(seeds.groups ?? [])) },
     syncTodo: async (input) => {
       todoRuns.push(input.list.name);
+      rowsHandedTo.push({ source: input.list.name, recordChanges: input.recordChanges });
       if (fails('todo')) return busy('todo');
       return ok({ ...SOURCE_RUN, id: input.list.id, source: input.list.name });
     },
@@ -168,6 +173,7 @@ const run = async (
     },
     syncCalendar: async (input) => {
       calendarRuns.push({ since: input.since });
+      rowsHandedTo.push({ source: 'Calendar', recordChanges: input.recordChanges });
       if (fails('calendar')) return busy('calendar');
       return ok({ ...SOURCE_RUN, id: 'calendar', source: 'Calendar' });
     },
@@ -193,6 +199,7 @@ const run = async (
     },
     syncPlan: async (input) => {
       planRuns.push(input.plan.title);
+      rowsHandedTo.push({ source: input.plan.title, recordChanges: input.recordChanges });
       if (seeds.failPlanSync === true) return err({ step: 'listTasks', cause: 'transient', message: 'Graph is busy' });
       return ok({ ...SOURCE_RUN, id: input.plan.id, source: input.plan.title });
     },
@@ -247,6 +254,7 @@ const run = async (
     listsRuns,
     planRuns,
     mailboxRuns,
+    rowsHandedTo,
     reached,
     reported,
     prompt,
@@ -2003,5 +2011,20 @@ describe('the rows a run records as it goes', () => {
     const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
     const { mailboxRuns } = await run([], { mailbox: true, recordChanges });
     expect(mailboxRuns[0]?.recordChanges).toBe(recordChanges);
+  });
+
+  it('the calendar, a To Do list and a plan get the place to record their rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const plan = { id: 'plan-1', title: 'Offsite 2026', groupId: 'group-1' };
+
+    const calendar = await run([], { calendar: true, recordChanges });
+    const todo = await run(['3'], { recordChanges }, { todoLists: [{ id: 'list-1', name: 'Tasks' }] });
+    const planned = await run([], { planId: 'Offsite 2026', recordChanges }, { plans: [plan] });
+
+    expect([...calendar.rowsHandedTo, ...todo.rowsHandedTo, ...planned.rowsHandedTo]).toEqual([
+      { source: 'Calendar', recordChanges },
+      { source: 'Tasks', recordChanges },
+      { source: 'Offsite 2026', recordChanges },
+    ]);
   });
 });
