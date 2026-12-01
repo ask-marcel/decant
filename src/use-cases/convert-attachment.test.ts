@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
-import { NO_TEXT_NOTE } from '../domain/kb-document.ts';
+import { NO_TEXT_NOTE, SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -9,13 +9,9 @@ import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
 import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
-import type { OcrSeed } from '../test-helpers/ocr-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createConvertAttachment } from './convert-attachment.ts';
 import type { AttachmentOutcome } from './convert-attachment.ts';
 import type { MailAttachment } from './ports/mail-reader.ts';
-import type { Ocr } from './ports/ocr.ts';
-import { err } from '../domain/result.ts';
 
 const FOLDER = 'kb/Mailbox/threads/2026/2026-05-12 Contrat a3f9c1_attachments';
 
@@ -70,7 +66,7 @@ const EML = [
 
 const run = async (
   over: Partial<MailAttachment> = {},
-  seeds: { reader?: MailReaderSeed; files?: FilesFakeSeed; ocr?: OcrSeed; drive?: DriveReaderSeed; maxBytes?: number; rendered?: string; pathBudget?: number } = {}
+  seeds: { reader?: MailReaderSeed; files?: FilesFakeSeed; drive?: DriveReaderSeed; maxBytes?: number; rendered?: string; pathBudget?: number } = {}
 ): Promise<{ outcome: AttachmentOutcome; files: FilesFake; logger: LoggerFake }> => {
   const files = createFilesFake(seeds.files);
   const logger = createLoggerFake();
@@ -78,7 +74,6 @@ const run = async (
   const convert = createConvertAttachment({
     reader: createMailReaderFake(seeds.reader),
     files,
-    ocr: createOcrFake(seeds.ocr),
     logger,
     unpackArchive: drive.localArchive,
     convertLocal: drive.localMarkdown,
@@ -130,19 +125,14 @@ describe('keeping what was attached to a mail', () => {
     expect(files.written.get(`${FOLDER}/Contrat.pdf.md`)).toContain('pdf: ./Contrat.pdf');
   });
 
-  it('a scanned PDF attachment says so rather than pretending to have text', async () => {
+  // Pinned whole: with no pages to link, the note is all the body holds.
+  it('a scanned PDF attachment with no pages says so, and the note is all its body holds', async () => {
     const { outcome, files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '' } } });
-
-    expect(outcome.kind).toBe('converted');
-    expect(files.written.get(`${FOLDER}/Scan.pdf.md`)).toContain('carries no text layer');
-  });
-
-  it('a scanned PDF attachment has its pages read by OCR when it carries no text layer', async () => {
-    const { files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '' } }, ocr: { texts: { [`${FOLDER}/Scan.pdf`]: 'Invoice total 1200 EUR' } } });
     const written = files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '';
 
-    expect(written).toContain('Invoice total 1200 EUR');
-    expect(written).toContain('ocr: rapidocr (latin)');
+    expect(outcome.kind).toBe('converted');
+    expect(written).toEndWith(`---\n\n${SCANNED_PDF_NOTE}\n`);
+    expect(written).not.toContain('ocr:');
   });
 
   // A scan is kept the way a library keeps one: each page taken out as a picture and linked, below the
@@ -172,16 +162,13 @@ describe('keeping what was attached to a mail', () => {
     expect(outcome.kind === 'failed' ? outcome.reason : '').toStartWith('write-failed: ');
   });
 
-  it('a scanned PDF attachment whose pages cannot be taken out says why in the log, and is given to OCR whole', async () => {
+  it('a scanned PDF attachment whose pages cannot be taken out says why in the log, and keeps the note alone', async () => {
     const { files, logger } = await run(
       { name: 'Scan.pdf' },
-      {
-        reader: { attachmentTexts: { att1: '' }, failCalls: { attachmentImages: { kind: 'transient', message: 'timed out' } } },
-        ocr: { texts: { [`${FOLDER}/Scan.pdf`]: 'Read whole' } },
-      }
+      { reader: { attachmentTexts: { att1: '' }, failCalls: { attachmentImages: { kind: 'transient', message: 'timed out' } } } }
     );
 
-    expect(files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '').toContain('Read whole');
+    expect(files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '').toEndWith(`---\n\n${SCANNED_PDF_NOTE}\n`);
     expect(logger.calls).toContainEqual({ level: 'warn', event: 'images.failed', meta: { attachmentId: 'att1', filename: 'Scan.pdf', cause: 'transient' } });
   });
 
@@ -193,38 +180,21 @@ describe('keeping what was attached to a mail', () => {
     expect(written).not.toContain('carries no text layer');
   });
 
-  it('a PDF attachment whose text layer is only whitespace is treated as scanned and read by OCR', async () => {
-    const { files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '   ' } }, ocr: { texts: { [`${FOLDER}/Scan.pdf`]: 'Read by OCR' } } });
-
-    expect(files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '').toContain('Read by OCR');
-  });
-
-  it('a scanned PDF attachment whose OCR finds only whitespace still falls back to the note', async () => {
-    const { files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '' } }, ocr: { texts: { [`${FOLDER}/Scan.pdf`]: '   ' } } });
+  it('a PDF attachment whose text layer is only whitespace is treated as scanned', async () => {
+    const { files } = await run({ name: 'Scan.pdf' }, { reader: { attachmentTexts: { att1: '   ' } } });
 
     expect(files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '').toContain('carries no text layer');
   });
 
-  // Big enough to be worth reading. Below ten kilobytes a picture is chrome and is not asked.
-  it('a photo attachment is kept, with the text read out of it', async () => {
-    const { outcome, files } = await run({ name: 'Tableau.jpg', size: 64 * 1024 }, { ocr: { texts: { [`${FOLDER}/Tableau.jpg`]: 'Sprint 4 backlog' } } });
+  it('a photo attachment is kept, with a companion that names it and says no text was read', async () => {
+    const { outcome, files } = await run({ name: 'Tableau.jpg', size: 64 * 1024 });
     const written = files.written.get(`${FOLDER}/Tableau.jpg.md`) ?? '';
 
     expect(outcome.kind).toBe('converted');
+    expect(files.binary.has(`${FOLDER}/Tableau.jpg`)).toBe(true);
     expect(written).toContain('image: ./Tableau.jpg');
-    expect(written).toContain('Sprint 4 backlog');
-  });
-
-  it('a photo holding no readable text still lands with a note', async () => {
-    const { files } = await run({ name: 'Tableau.jpg' });
-
-    expect(files.written.get(`${FOLDER}/Tableau.jpg.md`)).toContain('No text could be read');
-  });
-
-  it('a photo whose text could not be read does not claim it was read', async () => {
-    const { files } = await run({ name: 'Tableau.jpg' }, { ocr: { failWith: { kind: 'unavailable', message: 'paddleocr missing' } } });
-
-    expect(files.written.get(`${FOLDER}/Tableau.jpg.md`)).not.toContain('ocr:');
+    expect(written).toContain('No text could be read');
+    expect(written).not.toContain('ocr:');
   });
 
   it('a drawing attachment is kept with a note pointing at the file', async () => {
@@ -405,59 +375,15 @@ describe('keeping what was attached to a mail', () => {
       .replace('filename="Contrat.docx"', 'filename="Logo.png"')
       .replace('\r\nQUJD\r\n', `\r\n${BIG}\r\n`);
 
-  // The wiring, not the builder. The library refuses an image outright, so a signature inside a
-  // forwarded mail was kept and never read while the same signature mailed directly was.
-  it('a picture inside a saved email is read by OCR, the library refusing to convert one', async () => {
-    const { files } = await run(
-      { name: 'Fwd.eml' },
-      {
-        reader: { attachmentRaw: { att1: asPicture() } },
-        drive: { failWith: { kind: 'permanent', message: 'png is an image' } },
-        ocr: { texts: { [`${FOLDER}/Fwd/Logo.png`]: 'Tomasz Nowak' } },
-      }
-    );
-    const written = files.written.get(`${FOLDER}/Fwd/Fwd.eml.md`) ?? '';
-
-    expect(written).toContain('![Logo.png](Logo.png)');
-    expect(written).toContain('> Tomasz Nowak');
-  });
-
   const REFUSED = { failWith: { kind: 'permanent' as const, message: 'png is an image' } };
 
-  it('a picture OCR cannot read is shown alone, with nothing quoted under it', async () => {
-    const { files } = await run(
-      { name: 'Fwd.eml' },
-      { reader: { attachmentRaw: { att1: asPicture() } }, drive: REFUSED, ocr: { failWith: { kind: 'unavailable', message: 'no python' } } }
-    );
+  // The library refuses an image outright, and the picture is kept and shown where the mail pointed.
+  it('a picture inside a saved email is shown alone, with nothing quoted under it', async () => {
+    const { files } = await run({ name: 'Fwd.eml' }, { reader: { attachmentRaw: { att1: asPicture() } }, drive: REFUSED });
     const written = files.written.get(`${FOLDER}/Fwd/Fwd.eml.md`) ?? '';
 
     expect(written).toContain('![Logo.png](Logo.png)');
     expect(written).not.toContain('\n> ');
-  });
-
-  // Nothing read is shown as nothing. OCR answering with a page of spaces is OCR finding nothing.
-  it('a picture OCR read as blank is shown alone, blank being nothing read', async () => {
-    const { files } = await run(
-      { name: 'Fwd.eml' },
-      { reader: { attachmentRaw: { att1: asPicture() } }, drive: REFUSED, ocr: { texts: { [`${FOLDER}/Fwd/Logo.png`]: '   \n  ' } } }
-    );
-
-    expect(files.written.get(`${FOLDER}/Fwd/Fwd.eml.md`) ?? '').not.toContain('\n> ');
-  });
-
-  // OCR answers for pictures and nothing else. A spreadsheet the library could not read is not a
-  // picture with words in it, and running OCR over it would cost a fetch to learn that.
-  it('a part that is not a picture is not read by OCR when the library refuses it', async () => {
-    // A reading is seeded for it and must not appear: OCR answers for pictures and nothing else, and
-    // a spreadsheet the library could not read is not a picture with words in it.
-    const { files } = await run(
-      { name: 'Fwd.eml' },
-      { reader: { attachmentRaw: { att1: EML } }, drive: REFUSED, ocr: { texts: { [`${FOLDER}/Fwd/Contrat.docx`]: 'should not be read' } } }
-    );
-    const written = files.written.get(`${FOLDER}/Fwd/Fwd.eml.md`) ?? '';
-
-    expect(written).toContain('- [Contrat.docx](Contrat.docx)');
-    expect(written).not.toContain('should not be read');
   });
 
   it('a part whose bytes cannot be written ends the conversion rather than half unpacking it', async () => {
@@ -467,27 +393,6 @@ describe('keeping what was attached to a mail', () => {
     );
 
     expect(outcome.kind).toBe('failed');
-  });
-
-  // Below the line the picture is chrome: it is shown, and never asked what it says. A reading seeded
-  // for it must not appear, which is what proves nothing asked rather than that nothing answered.
-  it('a picture too small to hold words is shown without being read', async () => {
-    const small = asPicture().replace(BIG, 'QUJD');
-    const { files } = await run(
-      { name: 'Fwd.eml' },
-      { reader: { attachmentRaw: { att1: small } }, drive: REFUSED, ocr: { texts: { [`${FOLDER}/Fwd/Logo.png`]: 'should not be read' } } }
-    );
-    const written = files.written.get(`${FOLDER}/Fwd/Fwd.eml.md`) ?? '';
-
-    expect(written).toContain('![Logo.png](Logo.png)');
-    expect(written).not.toContain('should not be read');
-  });
-
-  it('a photo attachment too small to hold words is kept without being read', async () => {
-    const { files } = await run({ name: 'Tableau.jpg', size: 5589 }, { ocr: { texts: { [`${FOLDER}/Tableau.jpg`]: 'should not be read' } } });
-
-    expect(files.written.get(`${FOLDER}/Tableau.jpg.md`) ?? '').not.toContain('should not be read');
-    expect(files.binary.has(`${FOLDER}/Tableau.jpg`)).toBe(true);
   });
 
   it('a picture the saved email pointed at by cid is shown where it pointed', async () => {
@@ -753,34 +658,5 @@ describe('keeping what was attached to a mail', () => {
     );
 
     expect(outcome).toMatchObject({ kind: 'failed' });
-  });
-});
-
-// What a picture shown in a body carries for its thread, which also says whether it counts as read: a
-// run that turned OCR off read it on purpose, and OCR that could not run or failed says nothing of it.
-describe('what a picture shown in a body carries for its thread', () => {
-  const shown = async (ocr: Ocr): Promise<string | undefined> => {
-    const drive = createDriveReaderFake();
-    const convert = createConvertAttachment({
-      reader: createMailReaderFake(),
-      files: createFilesFake(),
-      ocr,
-      logger: createLoggerFake(),
-      unpackArchive: drive.localArchive,
-      convertLocal: drive.localMarkdown,
-    });
-    const picture = attachment({ name: 'logo.png', contentType: 'image/png', size: 64 * 1024, isInline: true });
-    const outcome = await convert({ messageId: 'm1', attachment: picture, folder: FOLDER, stamp, maxBytes: 50 * 1024 * 1024, textOnly: true });
-    return outcome.kind === 'converted' ? outcome.text : 'not converted';
-  };
-  const unavailable = { kind: 'unavailable' as const, message: 'ocr disabled' };
-
-  it('a run that turned OCR off counts the picture as read with no words', async () => {
-    expect(await shown({ off: true, read: async () => err(unavailable) })).toBe('');
-  });
-
-  it('OCR that could not run, or that failed, leaves the picture to be read again', async () => {
-    expect(await shown({ read: async () => err(unavailable) })).toBeUndefined();
-    expect(await shown({ read: async () => err({ kind: 'failed', message: 'the model stopped' }) })).toBeUndefined();
   });
 });

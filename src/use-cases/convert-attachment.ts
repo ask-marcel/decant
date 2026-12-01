@@ -1,4 +1,4 @@
-import { embedsImages, nameCopies, planFile, worthReading } from '../domain/conversion-plan.ts';
+import { embedsImages, nameCopies, planFile } from '../domain/conversion-plan.ts';
 import type { ConversionRoute } from '../domain/conversion-plan.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
 import { renderCalendar } from '../domain/icalendar.ts';
@@ -20,13 +20,11 @@ import type { ArchiveEntries } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { MailAttachment, MailReaderError, ThreadReader } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
-import type { Ocr } from './ports/ocr.ts';
 import { placeImages } from './place-images.ts';
 
 export type ConvertAttachmentDeps = {
   readonly reader: ThreadReader;
   readonly files: Files;
-  readonly ocr: Ocr;
   readonly logger: Logger;
   // Unpacking reads a file already on disk, which is all this needs of the wider drive reader.
   readonly unpackArchive: (path: string) => Promise<Result<ArchiveEntries, { readonly kind: string; readonly message: string }>>;
@@ -168,14 +166,12 @@ const rawAndMarkdown = async (context: Context, body: (rawPath: string) => Promi
   return written.ok ? converted_({ ...written.value, media: [...written.value.media, ...(rendered.media ?? [])] }, [rawPath]) : failure(written.error);
 };
 
-type PdfText = { readonly body: string; readonly ocr?: string; readonly media?: ReadonlyArray<string> };
+type PdfText = { readonly body: string; readonly media?: ReadonlyArray<string> };
 
-// A PDF with a text layer yields it straight. One without (a scan) holds pictures of its pages, and
-// OCR reads pictures rather than PDFs: handed the file, it only ever gave the note. So the pages are
-// taken out and read one by one, below the note, the way a library reads a scan. A PDF whose pages
-// do not come back is given to OCR whole, as before, and only when that finds nothing does the note
-// stand alone.
-const pdfText = async (context: Context, rawPath: string, extracted: string): Promise<Result<PdfText, FilesError>> => {
+// A PDF with a text layer yields it straight. One without (a scan) holds pictures of its pages, so the
+// pages are taken out and linked below the note, the way a library keeps a scan. A PDF whose pages do
+// not come back keeps the note alone.
+const pdfText = async (context: Context, extracted: string): Promise<Result<PdfText, FilesError>> => {
   if (extracted.trim().length > 0) return ok({ body: extracted });
   const pages = await context.deps.reader.attachmentImages(context.input.messageId, context.input.attachment.id);
   if (!pages.ok) imagesFailed(context, pages.error);
@@ -183,42 +179,19 @@ const pdfText = async (context: Context, rawPath: string, extracted: string): Pr
     const placed = await placeImages(context.deps, context.input.folder, context.name, pages.value);
     return placed.ok ? ok({ body: `${SCANNED_PDF_NOTE}${placed.value.section}`, media: placed.value.paths }) : placed;
   }
-  const read = await context.deps.ocr.read(rawPath);
-  return ok(read.ok && read.value.text.trim().length > 0 ? { body: read.value.text, ocr: read.value.label } : { body: SCANNED_PDF_NOTE });
+  return ok({ body: SCANNED_PDF_NOTE });
 };
 
 const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
-  rawAndMarkdown(context, async (rawPath) => {
+  rawAndMarkdown(context, async () => {
     const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
-    const read = await pdfText(context, rawPath, text.ok ? text.value : '');
-    return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}`, ocr: read.value.ocr }, media: read.value.media }) : read;
+    const read = await pdfText(context, text.ok ? text.value : '');
+    return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media }) : read;
   });
 
-// What OCR actually said, or nothing. Whitespace is nothing: a page of spaces is OCR finding no
-// words, and writing it down reads as a picture that held something. Asked in two places, the
-// document a photo becomes and the reading shown under a picture, and they must agree.
-const wordsIn = (read: Awaited<ReturnType<Ocr['read']>> | undefined): string | undefined => (read?.ok === true && read.value.text.trim().length > 0 ? read.value.text : undefined);
-
-// What a picture shown in a body puts under it, which is also whether it counts as read: its words,
-// or none when it holds none, is too small to hold any, or the run turned OCR off. OCR that could not
-// run, or that failed, gives nothing at all, so a later run reads the picture again. Counted as read,
-// a picture is stored once for the mailbox; taken for new, it was written again by each thread.
-const shownOf = (read: Awaited<ReturnType<Ocr['read']>> | undefined, off: boolean): string | undefined => {
-  if (read === undefined || read.ok) return wordsIn(read) ?? '';
-  return off ? '' : undefined;
-};
-
+// A picture is kept as it came, with a note in place of text. Shown in a body, it has nothing under it.
 const asImage = async (context: Context): Promise<AttachmentOutcome> =>
-  rawAndMarkdown(context, async (rawPath) => {
-    // Not asked at all below the threshold: a logo is not worth a pass, and what comes back from
-    // one reads as text somebody wrote rather than as the two letters OCR could make out.
-    const read = worthReading(context.input.attachment.size) ? await context.deps.ocr.read(rawPath) : undefined;
-    return ok({
-      text: wordsIn(read) ?? NO_TEXT_NOTE,
-      stamp: { ...context.input.stamp, image: `./${context.name}`, ocr: read?.ok === true ? read.value.label : undefined },
-      shown: shownOf(read, context.deps.ocr.off === true),
-    });
-  });
+  rawAndMarkdown(context, async () => ok({ text: NO_TEXT_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` }, shown: '' }));
 
 // A workbook is read for its cell text and kept as it came, because the reading is all the markdown
 // can hold: a formula, a second sheet and a chart are in the file and nowhere else. The text is
@@ -240,10 +213,7 @@ const asVector = async (context: Context): Promise<AttachmentOutcome> =>
 // Each file a saved email carried, written as it was and read where the library can read it. A kind
 // it refuses keeps the file and loses only the text, the same bargain a picture in a document gets.
 // `convert-local-file-to-markdown` refuses an image outright: "png is an image, read the file
-// directly with a vision-capable model". So a picture inside a saved email was kept and never read,
-// while the same picture pasted into a message body was, because only the inline path fell back to
-// OCR. A signature is read when its owner mails you and silent when somebody forwards them.
-const readPicture = async (context: Context, path: string): Promise<string | undefined> => wordsIn(await context.deps.ocr.read(path));
+// directly with a vision-capable model". So a picture is kept and shown, for such a reader to open.
 
 type WrittenParts = { readonly paths: ReadonlyArray<string>; readonly carried: ReadonlyArray<CarriedPart> };
 
@@ -263,12 +233,7 @@ const writeParts = async (context: Context, folder: string, parts: ReadonlyArray
       if (!wroteText.ok) return wroteText;
       paths.push(`${path}.md`);
     }
-    carried.push({
-      name,
-      opens: text.ok ? `${name}.md` : name,
-      picture,
-      read: text.ok || !picture || !worthReading(part.bytes.length) ? undefined : await readPicture(context, path),
-    });
+    carried.push({ name, opens: text.ok ? `${name}.md` : name, picture });
   }
   return ok({ paths, carried });
 };

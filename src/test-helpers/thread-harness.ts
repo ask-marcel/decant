@@ -15,8 +15,6 @@ import { createLoggerFake } from './logger-fake.ts';
 import type { LoggerFake } from './logger-fake.ts';
 import type { MailReaderSeed } from './mail-reader-fake.ts';
 import { createMailReaderFake } from './mail-reader-fake.ts';
-import { createOcrFake } from './ocr-fake.ts';
-import type { OcrSeed } from './ocr-fake.ts';
 import { createProgressFake } from './progress-fake.ts';
 import type { ProgressFake } from './progress-fake.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
@@ -75,7 +73,6 @@ export const run = async (
     held?: ReadonlyArray<string>;
     linked?: Record<string, { paths: string[] }>;
     attachments?: Record<string, AttachmentRecord>;
-    ocr?: OcrSeed;
     // The run reads no picture, as one with OCR off does.
     ocrOff?: boolean;
     // What the source is called, so a test can render a thread as a group inbox rather than the mailbox.
@@ -112,7 +109,7 @@ export const run = async (
     timezone: 'Europe/Paris',
     pathBudget: seeds.pathBudget,
     ocrOff: seeds.ocrOff,
-    convertAttachment: createConvertAttachment({ reader, files, ocr: createOcrFake(seeds.ocr), logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
+    convertAttachment: createConvertAttachment({ reader, files, logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
     convertFile: createConvertFile({ reader: drive, files, clock: createClockFake(), logger, progress: createProgressFake(), pathBudget: seeds.pathBudget }),
   });
   const result = await render({
