@@ -7,6 +7,6 @@ describe('keeping the time of the last update', () => {
   });
 
   it('text that is not a record reads as no record, so the next update runs', () => {
-    for (const text of ['', 'not json', '{}', '{"at":42}', '{"at":"yesterday"}']) expect(parseLastUpdate(text)).toBeUndefined();
+    for (const text of ['', 'not json', 'null', '{}', '{"at":42}', '{"at":"yesterday"}']) expect(parseLastUpdate(text)).toBeUndefined();
   });
 });
