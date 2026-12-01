@@ -79,10 +79,17 @@ export const skipReason = (reason: SkipReason, maxBytes: number, name: string): 
 
 export const reportHeading = (source: string): string => `# What did not reach the knowledge base: ${source}`;
 
+// `permanent` names the class of a Graph error: no try of this run asks again. The next run asks
+// again all the same, until the item runs out of tries, so the word goes against both headings it
+// can stand under. It is dropped where a reason is read, which also covers the reasons a state file
+// kept from an older run: at the start, and after a first cause (`the pictures could not be read:`).
+// The Graph code after it stays, for a report to the maintainer.
+const PERMANENT = /(^|: )permanent: /g;
+
 // Two inline images of one conversation can carry the same name and be left out for the same
 // reason. Repeating the line tells the reader nothing the count above has not already said.
 const list = (title: string, entries: ReadonlyArray<ReportEntry>): ReadonlyArray<string> => {
-  const lines = [...new Set(entries.map((entry) => `- ${entry.path}: ${entry.reason}`))];
+  const lines = [...new Set(entries.map((entry) => `- ${entry.path}: ${entry.reason.replaceAll(PERMANENT, '$1')}`))];
   return lines.length === 0 ? [] : ['', title, ...lines];
 };
 

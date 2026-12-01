@@ -1222,7 +1222,7 @@ describe('reporting what did not reach the knowledge base', () => {
 
     expect(report).toContain('# What did not reach the knowledge base: Mailbox');
     expect(report).toContain('- Demo.mp4: a .mp4 file, which this tool does not read');
-    expect(report).toContain('- Contrat.docx: permanent: cannot convert');
+    expect(report).toContain('- Contrat.docx: cannot convert');
   });
 
   it('a conversation that could not be written is named in the report by its subject', async () => {

@@ -53,17 +53,26 @@ describe('telling the operator what did not reach the knowledge base', () => {
         '- Documents/Enorme.pptx: larger than the 50 MB cap',
         '',
         'Failed, and will be tried again on the next run:',
-        '- Documents/Contrat.docx: permanent: file is locked',
+        '- Documents/Contrat.docx: file is locked',
         '',
       ].join('\n')
     );
+  });
+
+  // `permanent` is the class of the Graph error, which no try of this run repeats. The next run
+  // tries the item again all the same, so the word went against the heading it stood under.
+  it('a failure the source refused is listed under the next run without the word permanent, and keeps the Graph code', () => {
+    const rendered = renderReportRun(run({ failed: [{ path: 'Documents/Budget.xlsx', reason: 'permanent: accessDenied: Access denied' }] }));
+
+    expect(rendered).toContain('Failed, and will be tried again on the next run:\n- Documents/Budget.xlsx: accessDenied: Access denied');
+    expect(rendered).not.toContain('permanent');
   });
 
   it('a file given up on is named under its own heading, not the one promising another try', () => {
     const rendered = renderReportRun(run({ givenUp: [{ path: 'Annexes/appendix_9.1.pdf', reason: 'permanent: locked' }] }));
 
     expect(rendered).toContain('Failed 3 times, and will not be tried again unless the file changes:');
-    expect(rendered).toContain('- Annexes/appendix_9.1.pdf: permanent: locked');
+    expect(rendered).toContain('- Annexes/appendix_9.1.pdf: locked');
     expect(rendered).not.toContain('will be tried again on the next run');
   });
 

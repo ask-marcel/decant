@@ -120,7 +120,7 @@ describe('reporting what did not reach the knowledge base', () => {
     const report = files.written.get(REPORT_PATH) ?? '';
 
     expect(report).toContain('Failed, and will be tried again on the next run:');
-    expect(report).toContain('- Projets/Contrat.docx: permanent: file is locked');
+    expect(report).toContain('- Projets/Contrat.docx: file is locked');
   });
 
   it('a document locked with a password is left out for good, not queued again on the next run', async () => {
