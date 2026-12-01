@@ -46,6 +46,15 @@ const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
 // thing that tells the two apart, and both the spreadsheet and the PDF reader say `password` in it.
 const isProtected = (error: GraphErrorShape): boolean => /password/i.test(error.message);
 
+// The library cannot read the answer Graph gave for some files (a `.json` file, for one), and says
+// so with a status of 500. The same file fails the same way on each try, so it is not a server
+// having a bad minute: no retry in this run. Only this text of the library is matched, so a real
+// server error of Graph is still tried again.
+const serverError = (error: GraphErrorShape): DriveReaderError =>
+  error.message.includes('unexpected envelope')
+    ? { kind: 'permanent', status: error.status, message: `the library cannot read this file: ${error.message}` }
+    : { kind: 'transient', message: error.message };
+
 const translate = (error: GraphErrorShape): DriveReaderError => {
   if (error.type === 'auth_failed') return { kind: 'auth', message: error.message };
   if (isProtected(error)) return { kind: 'protected', message: error.message };
@@ -57,7 +66,7 @@ const translate = (error: GraphErrorShape): DriveReaderError => {
   // library answers 415 for the same thing one level down, when the file holds nothing to convert:
   // a scanned PDF carries page images and no text layer, so there is no text to hand over.
   if (error.status === 406 || error.status === 415) return { kind: 'unrenderable', message: error.message };
-  return error.status !== undefined && error.status >= 500 ? { kind: 'transient', message: error.message } : { kind: 'permanent', status: error.status, message: error.message };
+  return error.status !== undefined && error.status >= 500 ? serverError(error) : { kind: 'permanent', status: error.status, message: error.message };
 };
 
 const isWorthRetrying = (error: DriveReaderError): boolean => error.kind === 'throttled' || error.kind === 'transient';

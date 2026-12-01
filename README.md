@@ -657,6 +657,11 @@ A line of the report gives the cause that Microsoft 365 or decant gave, for exam
 `accessDenied: Access denied`. decant tries each failed item again, also when Microsoft 365 refused
 it, so the line does not say that an error is permanent.
 
+In one run, decant tries a call again after a server error or a throttle of Microsoft 365, with a
+wait between the tries. The library cannot read the answer that Microsoft 365 gives for some files,
+for example a `.json` file. For such a file, decant does not wait and does not try again in the run.
+The cause starts with `the library cannot read this file`. The next run tries the file again.
+
 decant reads some things on each run, for example a profile or a section of a notebook. After three
 failed runs, such a thing is still read, but it is not named as a failure again.
 
