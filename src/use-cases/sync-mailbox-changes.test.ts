@@ -246,6 +246,57 @@ describe('the rows the mailbox gives for the change file', () => {
     expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'moved', what: ['folder'], folder: 'Received', previousFolder: 'Inbox' })]);
   });
 
+  // A mail you send to yourself has two copies with one Message-ID, one in each folder. Neither moved.
+  describe('two copies of one mail', () => {
+    const key = '<self@example.com>';
+    const sentCopy = { id: 'sent-1', folderId: 'AAMk-sent', folder: 'Sent Items', internetMessageId: key, from: fromMe };
+    const inboxCopy = { id: 'inbox-1', received: '2026-05-12T09:32:00Z', internetMessageId: key, from: fromMe };
+    const sentItems: MailFolder = { id: 'AAMk-sent', name: 'Sent Items', childCount: 0, itemCount: 5 };
+
+    it('a mail you sent to yourself has a copy in Sent Items and one in Inbox, and a reply gives the row of the thread only, with no moved row', async () => {
+      const reply = { id: 'm3', received: '2026-05-13T10:00:00Z' };
+      const { changes } = await changesOf({
+        state: filed([recorded(sentCopy), recorded(inboxCopy)]),
+        reader: swept([message(reply)], [inbox, sentItems]),
+        outcome: writes([recorded(sentCopy), recorded(inboxCopy), recorded(reply)]),
+      });
+      expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'updated', what: ['new_message'], newMessageIds: ['m3'] })]);
+    });
+
+    it('of two copies of one mail, the copy moved from Inbox to Archive gives one moved row from Inbox, and the copy in Sent Items gives none', async () => {
+      const archived = { ...inboxCopy, id: 'inbox-1-archived', folderId: 'AAMk-archive', folder: 'Archive' };
+      const { changes } = await changesOf({
+        state: filed([recorded(sentCopy), recorded(inboxCopy)]),
+        reader: swept(
+          [message({ id: 'inbox-1', isDeleted: true }), message({ id: 'inbox-1-archived', folderId: 'AAMk-archive', internetMessageId: key })],
+          [inbox, archive, sentItems]
+        ),
+        outcome: writes([recorded(sentCopy), recorded(archived)]),
+      });
+      expect(changes).toEqual([expect.objectContaining({ key, kind: 'moved', messageId: 'inbox-1-archived', folder: 'Archive', previousFolder: 'Inbox' })]);
+    });
+  });
+
+  // Only the Message-ID pairs a mail under a new Graph id: with none, the move is a mail gone and a mail new.
+  it('a mail with no Message-ID moved to Archive gives one new id and one removed id, and no moved row', async () => {
+    const { changes } = await changesOf({
+      state: filed([recorded()]),
+      reader: swept([message({ id: 'm1', isDeleted: true }), message({ id: 'm1-archived', folderId: 'AAMk-archive' })], [inbox, archive]),
+      outcome: writes([recorded({ id: 'm1-archived', folderId: 'AAMk-archive', folder: 'Archive' })]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', newMessageIds: ['m1-archived'], removedMessageIds: ['m1'] })]);
+  });
+
+  it('a mail deleted and a reply in the same write give one new id and one removed id, and no moved row', async () => {
+    const reply = { id: 'm2', received: '2026-05-13T10:00:00Z', internetMessageId: '<reply@example.com>' };
+    const { changes } = await changesOf({
+      state: filed([recorded({ internetMessageId: '<first@example.com>' })]),
+      reader: swept([message({ id: 'm1', isDeleted: true }), message(reply)]),
+      outcome: writes([recorded(reply)]),
+    });
+    expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', what: ['new_message', 'removed_message'], newMessageIds: ['m2'], removedMessageIds: ['m1'] })]);
+  });
+
   it('a mail read since the last run writes its thread again and updates it as read, by nobody known, at the time Graph last changed the mail', async () => {
     const { changes, inputs } = await changesOf({
       state: filed([recorded({ isRead: false, modified: '2026-05-12T09:31:00Z' })]),
