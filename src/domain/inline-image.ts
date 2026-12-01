@@ -40,41 +40,17 @@ export const pairInlineImages = (labels: ReadonlyArray<string>, images: Readonly
   return alone ? [...paired, { label, image }] : paired;
 };
 
-// `text` is what was read out of the picture, when anything was. A signature block holds the
-// sender's company and phone number, and a thread that shows the picture but hides its words makes
-// a reader open a second document for them.
-export type InlineImageLink = { readonly label: string; readonly path: string; readonly text?: string };
+export type InlineImageLink = { readonly label: string; readonly path: string };
 
-// Said in words, not in punctuation. A `>` block means quoted correspondence everywhere else in a
-// mail vault, which is the most available reading here and the wrong one: an LLM meeting a
-// signature under an image has no reason to conclude the words were guessed at from pixels. This
-// sample got `LDER` out of a logo reading ALDER, so the warning is not theoretical, and the
-// picture is right above for anyone who needs to settle it.
-const READ_BY_MACHINE = '_Text below was read out of the picture by OCR, so it can be wrong. Open the image above to check._';
+// A picture as the thread shows it. Exported because a picture no placeholder claimed is shown the
+// same way, after the text rather than in it.
+export const showPicture = (label: string, path: string): string => `![${label}](${linkDestination(path)})`;
 
-// Quoted, so it reads as text lifted off a picture rather than as something the sender typed. Every
-// line takes the marker, blank ones included, or markdown ends the quote at the first gap and the
-// rest of a two-paragraph signature falls out of it.
-const quoted = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => (line.length === 0 ? '>' : `> ${line}`))
-    .join('\n');
-
-// A picture as the thread shows it: the image, and under it whatever was read off it. Exported
-// because a picture no placeholder claimed is shown the same way, after the text rather than in it.
-export const showPicture = (label: string, path: string, read?: string): string => {
-  const picture = `![${label}](${linkDestination(path)})`;
-  const text = read?.trim() ?? '';
-  return text.length === 0 ? picture : `${picture}\n\n${READ_BY_MACHINE}\n\n${quoted(text)}`;
-};
-
-const shown = (label: string, link: InlineImageLink): string => showPicture(label, link.path, link.text);
+const shown = (label: string, link: InlineImageLink): string => showPicture(label, link.path);
 
 // The converter carries the emphasis the surrounding HTML had onto the placeholder, and a signature
-// block is bold, so a picture arrives as `**\[inline image: logo.png\]**`. That cost nothing while a
-// picture replaced it with a single line; the replacement is three blocks now, so the opening marker
-// would strand itself on the image line and the closer land after the quote.
+// block is bold, so a picture arrives as `**\[inline image: logo.png\]**`. Emphasis around a lone
+// picture means nothing, so it goes.
 //
 // Only when the markers wrap the placeholder and NOTHING else, which is why the pattern demands the
 // same marker on both sides with the placeholder alone between them: a bold sentence that happens to

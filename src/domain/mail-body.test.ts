@@ -5,7 +5,6 @@ import { renderAttachmentList, rewriteMessageBody, withoutAttachmentList } from 
 
 // The words the vault uses to say a block was read off a picture rather than typed by a person.
 // Pinned here because saying it in words is the point: a `>` block alone reads as quoted mail.
-const NOTE = '_Text below was read out of the picture by OCR, so it can be wrong. Open the image above to check._';
 
 // A message body as the library hands it back: its own closing list of what the message carried,
 // naming a raw Graph id and telling the reader to fetch bytes that are already on disk by then.
@@ -111,15 +110,6 @@ describe('what a message body says once the files it carried are on disk', () =>
     expect(rewritten.body).toContain('Hi,');
     expect(rewritten.body).toContain('Regards,');
     expect(rewritten.body).not.toContain('inline image:');
-  });
-
-  // The picture and its words arrive together or the words are lost: nothing else in the thread
-  // names an inline picture, so a reader who does not open it never learns what it said.
-  it('the text read out of an inline picture is carried into the body under it', () => {
-    const withText: CarriedFile = { ...LOGO, text: 'Nina Alder\nAlder Consulting' };
-    const { body } = rewriteMessageBody('Regards,\n\n\\[inline image: image931066.png\\]', [withText]);
-
-    expect(body).toBe(`Regards,\n\n![image931066.png](../../_attachments/image931066-a1b2c3d4.png)\n\n${NOTE}\n\n> Nina Alder\n> Alder Consulting`);
   });
 
   it('a picture the message showed is shown again, from where it landed', () => {
