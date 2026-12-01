@@ -45,6 +45,9 @@ const fieldsOf = (input: RenderPlanTaskInput): ReadonlyArray<FrontMatterField> =
   ['completed', stated(input.task.completed)],
   ['created', stated(input.task.created)],
   ['created_by', stated(input.task.createdBy)],
+  ['task_id', input.task.id],
+  ['plan_id', input.plan.id],
+  ['bucket_id', stated(input.task.bucketId)],
   ['synced_at', input.syncedAt],
 ];
 
