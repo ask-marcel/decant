@@ -14,12 +14,9 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
-import type { OcrSeed } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import type { ProgressFake } from '../test-helpers/progress-fake.ts';
 import { createConvertFile } from './convert-file.ts';
-import type { Ocr } from './ports/ocr.ts';
 import type { StepError } from './ports/step-error.ts';
 import { createSyncChats } from './sync-chats.ts';
 import type { SyncChatsInput } from './sync-chats.ts';
@@ -58,16 +55,12 @@ const JANE_MESSAGES = [message('m3', '2026-11-12T08:00:00.0000000Z')];
 
 const TWO_CHATS: ChatReaderSeed = { chats: [BUDGET, JANE], messages: { [BUDGET_ID]: BUDGET_MESSAGES, [JANE_ID]: JANE_MESSAGES } };
 
-// OCR that is off answers every read `unavailable` and says it is off, as the composition's does.
-const OCR_OFF: Ocr = { ...createOcrFake({ failWith: { kind: 'unavailable', message: 'OCR is off' } }), off: true };
-
 type Seeds = {
   readonly reader?: ChatReaderSeed;
   // The disk a run starts from: a fresh one from a seed, or the disk an earlier run left.
   readonly files?: FilesFakeSeed;
   readonly onto?: FilesFake;
   readonly drive?: DriveReaderSeed;
-  readonly ocr?: OcrSeed | 'off';
   readonly input?: Partial<SyncChatsInput>;
   readonly timezone?: string;
   readonly now?: string;
@@ -94,12 +87,10 @@ const run = async (seeds: Seeds = {}): Promise<Ran> => {
   const reader = createChatReaderFake(seeds.reader ?? TWO_CHATS);
   const drive = createDriveReaderFake(seeds.drive);
   const clock = createClockFake(seeds.now ?? '2026-11-14T01:00:00Z');
-  const ocr = seeds.ocr === 'off' ? OCR_OFF : createOcrFake(seeds.ocr);
   const syncChats = createSyncChats({
     reader,
     drive,
     files,
-    ocr,
     clock,
     logger,
     progress,
@@ -451,7 +442,7 @@ describe('working through the chats with a limit', () => {
     const reader = createChatReaderFake(seed);
     const drive = createDriveReaderFake();
     const progress = createProgressFake();
-    const deps = { reader, drive, files, ocr: OCR_OFF, clock: createClockFake(), logger: createLoggerFake(), progress, kbRoot: 'kb', timezone: 'UTC' };
+    const deps = { reader, drive, files, clock: createClockFake(), logger: createLoggerFake(), progress, kbRoot: 'kb', timezone: 'UTC' };
     const convertFile = createConvertFile({ ...deps, reader: drive, progress: createProgressFake() });
 
     const running = createSyncChats({ ...deps, convertFile })({ dryRun: false, concurrency: 2, maxBytes: 1, all: true });
@@ -658,7 +649,7 @@ const withPicture = (over: Partial<ChatReaderSeed> = {}): ChatReaderSeed => ({
 
 describe('the pictures pasted in a chat', () => {
   it('a pasted picture is saved beside the note of its day, and the note shows it where it stood', async () => {
-    const { files, notes } = await run({ reader: withPicture(), ocr: 'off' });
+    const { files, notes } = await run({ reader: withPicture() });
 
     expect(notes.failed).toStrictEqual([]);
     expect(files.binary.get(PICTURE)).toEqual(new Uint8Array([1, 2, 3]));
@@ -666,15 +657,8 @@ describe('the pictures pasted in a chat', () => {
     expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.held).toEqual([PICTURE]);
   });
 
-  it('with OCR on, what it read is under the message, and the progress line says the picture is read', async () => {
-    const { files, progress } = await run({ reader: withPicture(), ocr: { texts: { [PICTURE]: ' Total 42 \n' } } });
-
-    expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('Look ![picture](2026-11-13/_inline/m2-1.png)\n\nText in picture 1:\n\n> Total 42\n');
-    expect(progress.details).toEqual([{ label: 'Budget review', what: 'reading m2-1.png' }]);
-  });
-
-  it('with OCR off, the picture is saved and linked with no reading, and the progress line says it is saved', async () => {
-    const { files, progress } = await run({ reader: withPicture(), ocr: 'off' });
+  it('a pasted picture is saved and linked with nothing under it, and the progress line says it is saved', async () => {
+    const { files, progress } = await run({ reader: withPicture() });
 
     expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).not.toContain('Text in picture');
     expect(progress.details).toEqual([{ label: 'Budget review', what: 'saving m2-1.png' }]);
@@ -682,11 +666,11 @@ describe('the pictures pasted in a chat', () => {
 
   it('a picture the day holds is not fetched again when the day is written again, and a picture with no extension is saved without one', async () => {
     const bare = withPicture({ pictures: { m2: [{ path: 'image-1', bytes: new Uint8Array([7]) }] } });
-    const first = await run({ reader: bare, ocr: 'off' });
+    const first = await run({ reader: bare });
     const moved = chat({ lastMessageAt: '2026-11-13T11:00:00.0000000Z' });
     const messages = [...(bare.messages?.[BUDGET_ID] ?? []), message('m4', '2026-11-13T11:00:00.0000000Z')];
 
-    const second = await run({ onto: first.files, reader: { ...bare, chats: [moved], messages: { [BUDGET_ID]: messages } }, ocr: 'off' });
+    const second = await run({ onto: first.files, reader: { ...bare, chats: [moved], messages: { [BUDGET_ID]: messages } } });
 
     expect(first.files.binary.has(`${ROOT}/Budget review/2026-11-13/_inline/m2-1`)).toBe(true);
     expect(second.reader.calls.filter((call) => call.startsWith('pictures:'))).toStrictEqual([]);
@@ -697,7 +681,7 @@ describe('the pictures pasted in a chat', () => {
     const odd = message('../../outside', '2026-11-13T09:00:00.0000000Z', { text: pictureMarker(0), pictures: 1 });
     const seed = withPicture({ messages: { [BUDGET_ID]: [odd] }, pictures: { '../../outside': [{ path: 'image-1.p/ng', bytes: new Uint8Array([1]) }] } });
 
-    const { files } = await run({ reader: seed, ocr: 'off' });
+    const { files } = await run({ reader: seed });
 
     const inline = `${ROOT}/Budget review/2026-11-13/_inline/`;
     const saved = [...files.binary.keys()];
@@ -712,13 +696,12 @@ describe('the pictures pasted in a chat', () => {
       message('m3', '2026-11-13T10:00:00.0000000Z', { text: `Second ${pictureMarker(0)}`, pictures: 1 }),
     ];
     const pictures = { m2: [{ path: 'image-1.png', bytes: new Uint8Array([2]) }], m3: [{ path: 'image-1.jpg', bytes: new Uint8Array([3]) }] };
-    const first = await run({ reader: { chats: [BUDGET], messages: { [BUDGET_ID]: both }, pictures }, ocr: 'off' });
+    const first = await run({ reader: { chats: [BUDGET], messages: { [BUDGET_ID]: both }, pictures } });
     const moved = chat({ lastMessageAt: '2026-11-13T11:00:00.0000000Z' });
 
     const second = await run({
       onto: first.files,
       reader: { chats: [moved], messages: { [BUDGET_ID]: [...both, message('m4', '2026-11-13T11:00:00.0000000Z')] }, pictures },
-      ocr: 'off',
     });
 
     const note = first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`) ?? '';
@@ -730,10 +713,10 @@ describe('the pictures pasted in a chat', () => {
   });
 
   it('a day whose messages are all gone goes under the archive with the pictures it kept', async () => {
-    const first = await run({ reader: withPicture(), ocr: 'off' });
+    const first = await run({ reader: withPicture() });
     const moved = chat({ lastMessageAt: '2026-11-14T00:30:00.0000000Z' });
 
-    await run({ onto: first.files, reader: withPicture({ chats: [moved], messages: { [BUDGET_ID]: [message('m5', '2026-11-14T00:30:00.0000000Z')] } }), ocr: 'off' });
+    await run({ onto: first.files, reader: withPicture({ chats: [moved], messages: { [BUDGET_ID]: [message('m5', '2026-11-14T00:30:00.0000000Z')] } }) });
 
     expect(first.files.binary.has(PICTURE)).toBe(false);
     expect(first.files.binary.has('kb/_archive/2026-11-14/Chats/Budget review/2026-11-13/_inline/m2-1.png')).toBe(true);
@@ -741,14 +724,14 @@ describe('the pictures pasted in a chat', () => {
   });
 
   it('a picture that does not download is named in the report and in the note, the note is written, and the next run fetches it', async () => {
-    const first = await run({ reader: withPicture({ failPicturesOf: ['m2'] }), ocr: 'off' });
+    const first = await run({ reader: withPicture({ failPicturesOf: ['m2'] }) });
 
     expect(first.summary).toEqual({ ...NOTHING.summary, converted: 1, failed: 1 });
     expect(first.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: 'transient: cannot fetch the pictures of m2' }]);
     expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('Look \\[picture not saved\\]\n');
     expect(first.logger.calls).toContainEqual({ level: 'warn', event: 'chat.picture-failed', meta: { message: 'm2' } });
 
-    const second = await run({ onto: first.files, reader: withPicture(), ocr: 'off' });
+    const second = await run({ onto: first.files, reader: withPicture() });
 
     expect(second.notes.failed).toStrictEqual([]);
     expect(first.files.binary.has(PICTURE)).toBe(true);
@@ -757,8 +740,8 @@ describe('the pictures pasted in a chat', () => {
 
   it('a picture the source does not hand back, or the disk refuses, is named with why, and the others of the message are kept', async () => {
     const two = message('m2', '2026-11-13T09:00:00.0000000Z', { text: `${pictureMarker(0)} and ${pictureMarker(1)}`, pictures: 2 });
-    const short = await run({ reader: withPicture({ messages: { [BUDGET_ID]: [two] } }), ocr: 'off' });
-    const refused = await run({ reader: withPicture(), ocr: 'off', files: { failByteWritesMatching: '_inline' } });
+    const short = await run({ reader: withPicture({ messages: { [BUDGET_ID]: [two] } }) });
+    const refused = await run({ reader: withPicture(), files: { failByteWritesMatching: '_inline' } });
 
     expect(short.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: 'the source did not hand it back' }]);
     expect(short.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('![picture](2026-11-13/_inline/m2-1.png) and \\[picture not saved\\]\n');

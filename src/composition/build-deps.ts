@@ -348,7 +348,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     drive: reader,
     convertFile,
     files,
-    ocr,
     clock,
     logger,
     progress,

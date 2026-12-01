@@ -16,7 +16,6 @@ import type { DriveReader, EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { LinkedFile } from './ports/mail-reader.ts';
-import type { Ocr } from './ports/ocr.ts';
 import type { Progress } from './ports/progress.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -24,13 +23,12 @@ import { linkedFiles, writeLinkCards } from './thread-links.ts';
 import type { LinkedTally } from './thread-links.ts';
 
 // What filing one day of a chat asks of the outside: the pictures and the file links of a message,
-// the drive and the converter for a file a message shared, the disk, and OCR for a picture.
+// the drive and the converter for a file a message shared, and the disk.
 export type ChatDayDeps = {
   readonly reader: Pick<ChatReader, 'pictures' | 'fileLink'>;
   readonly drive: Pick<DriveReader, 'item' | 'bytes'>;
   readonly convertFile: ConvertFile;
   readonly files: Files;
-  readonly ocr: Ocr;
   readonly clock: Clock;
   readonly logger: Logger;
   readonly progress: Pick<Progress, 'detail'>;
@@ -123,8 +121,8 @@ const fileLines = (day: string, message: ChatMessage, resolved: ReadonlyArray<Re
 // which is their order in the message.
 const heldPictures = (before: DayRecord | undefined, prefix: string): ReadonlyArray<string> => (before?.held ?? []).filter((path) => path.startsWith(prefix));
 
-// With OCR off a picture is kept and nothing reads it, so its row says it is saved.
-const announce = (deps: ChatDayDeps, place: DayPlace, name: string): void => deps.progress.detail(place.name, `${deps.ocr.off === true ? 'saving' : 'reading'} ${name}`);
+// A picture is kept and nothing reads it, so its row says it is saved.
+const announce = (deps: ChatDayDeps, place: DayPlace, name: string): void => deps.progress.detail(place.name, `saving ${name}`);
 
 type Saved = { readonly path?: string; readonly reason?: string };
 
@@ -168,29 +166,17 @@ const savePictures = async (deps: ChatDayDeps, place: DayPlace, here: string, da
   return saved;
 };
 
-// What OCR read in a picture on disk, which is nothing when it read none or is off.
-const pictureLink = async (deps: ChatDayDeps, root: string, path: string | undefined): Promise<PictureLink | undefined> => {
-  if (path === undefined) return undefined;
-  const read = await deps.ocr.read(path);
-  return { link: path.slice(root.length + 1), text: read.ok ? read.value.text.trim() : '' };
-};
+// A picture on disk as the note links to it.
+const pictureLink = (root: string, path: string | undefined): PictureLink | undefined => (path === undefined ? undefined : { link: path.slice(root.length + 1) });
 
-const notedMessages = async (
-  deps: ChatDayDeps,
+const notedMessages = (
   place: DayPlace,
   day: string,
   resolved: ReadonlyArray<Resolved>,
   tally: LinkedTally,
   pictures: ReadonlyArray<MessagePictures>
-): Promise<ReadonlyArray<NotedMessage>> => {
-  const noted: NotedMessage[] = [];
-  for (const { message, paths } of pictures) {
-    const links: Array<PictureLink | undefined> = [];
-    for (const path of paths) links.push(await pictureLink(deps, place.root, path));
-    noted.push({ message, pictures: links, files: fileLines(day, message, resolved, tally) });
-  }
-  return noted;
-};
+): ReadonlyArray<NotedMessage> =>
+  pictures.map(({ message, paths }) => ({ message, pictures: paths.map((path) => pictureLink(place.root, path)), files: fileLines(day, message, resolved, tally) }));
 
 const writeRefused = async (deps: ChatDayDeps, file: string, document: string): Promise<string | undefined> => {
   const written = await deps.files.writeText(file, document);
@@ -237,7 +223,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const resolved = await resolveFiles(deps, day.messages);
   const pulled = await pullFiles(deps, place, here, file.slice(deps.kbRoot.length + 1), day, resolved, before);
   const pictures = await savePictures(deps, place, here, day, before);
-  const messages = await notedMessages(deps, place, day.day, resolved, pulled.tally, pictures);
+  const messages = notedMessages(place, day.day, resolved, pulled.tally, pictures);
   const document = renderDayNote({ chat: place.name, kind: place.kind, members: place.members, day: day.day, zone: deps.timezone, messages, syncedAt: deps.clock.nowIso() });
   const unresolved = resolved.flatMap((one) => (one.reason === undefined ? [] : [{ path: one.file.name, reason: one.reason }]));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
