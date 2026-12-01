@@ -1172,6 +1172,9 @@ start: "2026-09-01"
 due: "2026-09-30"
 created: "2026-08-20T09:12:00Z"
 created_by: Jane Doe
+task_id: <task>
+plan_id: <plan>
+bucket_id: <bucket>
 synced_at: "2026-09-12T14:00:00Z"
 ---
 
@@ -1188,6 +1191,9 @@ Three rooms, one with a projector.
 
 - [venues.xlsx](<https://contoso.sharepoint.com/sites/x/Shared Documents/venues.xlsx>)
 ```
+
+`task_id`, `plan_id` and `bucket_id` are the Graph ids of the task, of its plan and of its bucket.
+The id of a task stays the same when the task moves to a different bucket.
 
 Progress is Planner's three words, priority its four bands (`medium` left unsaid, being the
 default), dates are days, and assignees are named through one directory read per person per run.
