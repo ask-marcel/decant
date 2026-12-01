@@ -298,7 +298,7 @@ const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNa
   entries.filter(hasDetails).filter(({ read, planned }) => {
     const record = state.tasks[read.task.id];
     const fingerprint = taskFingerprint(read.task, read.details, labelsOf(read.task, labels));
-    const stale = record === undefined || record.fingerprint !== fingerprint || record.file !== planned.file;
+    const stale = record === undefined || record.fingerprint !== fingerprint || record.file !== planned.file || record.marks === undefined;
     return stale && !isGivenUp(state.retry?.[read.task.id], fingerprint);
   });
 
