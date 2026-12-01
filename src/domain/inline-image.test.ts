@@ -3,7 +3,6 @@ import { carriesInlineImage, inlineImageLabels, linkInlineImages, pairInlineImag
 
 // The words the vault uses to say a block was read off a picture rather than typed by a person.
 // Pinned here because saying it in words is the point: a `>` block alone reads as quoted mail.
-const NOTE = '_Text below was read out of the picture by OCR, so it can be wrong. Open the image above to check._';
 
 // The converter runs the body through turndown, which escapes the brackets, so this is the shape a
 // placeholder really arrives in. The bare form is kept working too: the escaping is not a contract.
@@ -119,37 +118,13 @@ describe('putting the picture back where the message showed it', () => {
     expect(linkInlineImages(ESCAPED, [])).toBe(ESCAPED);
   });
 
-  // What the picture SAYS, put where the picture is. A signature block read out of an image is the
-  // sender's phone number and company, and a reader looking at the thread should not have to open a
-  // second document to find them. Quoted, so it reads as text lifted from somewhere rather than as
-  // something the sender typed.
-  it('text read out of a picture is shown under it, quoted', () => {
-    const linked = linkInlineImages(ESCAPED, [{ label: 'image931066.png', path: './logo.png', text: 'Nina Alder\nAlder Consulting' }]);
-
-    expect(linked).toBe(`Regards,\n\n![image931066.png](./logo.png)\n\n${NOTE}\n\n> Nina Alder\n> Alder Consulting`);
-  });
-
-  it('a picture nothing could be read out of is shown alone, with no empty quote under it', () => {
-    const linked = linkInlineImages(ESCAPED, [{ label: 'image931066.png', path: './logo.png', text: '   ' }]);
-
-    expect(linked).toBe('Regards,\n\n![image931066.png](./logo.png)');
-  });
-
-  it('a blank line inside the read text stays a blank line, quoted like the rest', () => {
-    const linked = linkInlineImages('[inline image: logo.png]', [{ label: 'logo.png', path: './logo.png', text: 'NORTHWIND\n\nTraders' }]);
-
-    expect(linked).toBe(`![logo.png](./logo.png)\n\n${NOTE}\n\n> NORTHWIND\n>\n> Traders`);
-  });
-
   // The converter wraps a placeholder in the emphasis the surrounding HTML had, and a signature
-  // block is bold, so a picture arrives as `**\\[inline image: logo.png\\]**`. That was harmless while
-  // a picture replaced it with one line. It is not harmless now: the replacement is three blocks,
-  // so the opening marker strands itself on the image line and the closer lands after the quote.
-  // Emphasis around a lone picture means nothing anyway, so it goes.
-  it('emphasis wrapping a placeholder alone is dropped, the replacement being more than one line', () => {
-    const linked = linkInlineImages('**\\[inline image: logo.png\\]**', [{ label: 'logo.png', path: './logo.png', text: 'NORTHWIND' }]);
+  // block is bold, so a picture arrives as `**\\[inline image: logo.png\\]**`. Emphasis around a lone
+  // picture means nothing, so it goes.
+  it('emphasis wrapping a placeholder alone is dropped', () => {
+    const linked = linkInlineImages('**\\[inline image: logo.png\\]**', [{ label: 'logo.png', path: './logo.png' }]);
 
-    expect(linked).toBe(`![logo.png](./logo.png)\n\n${NOTE}\n\n> NORTHWIND`);
+    expect(linked).toBe('![logo.png](./logo.png)');
   });
 
   it('the same is true of the other markers a converter reaches for', () => {
