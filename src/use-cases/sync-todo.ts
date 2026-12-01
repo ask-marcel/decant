@@ -1,10 +1,13 @@
+import type { Change } from '../domain/change-row.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { renderTaskDocument } from '../domain/todo-document.ts';
 import { todoIndexPage } from '../domain/todo-index.ts';
-import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
+import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
 import type { PlannedTask, TaskRecord, TodoState } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -12,13 +15,15 @@ import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
-import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
+import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 export const TODO_STATE_FILE = '.sync-state.json';
@@ -41,7 +46,9 @@ export type SyncTodoDeps = {
 // No size cap and no concurrency question worth asking about the bytes: a task is a few hundred
 // characters of text with no attachment hanging off it. The window is still honoured, because it is
 // the operator's one lever over how hard a run leans on the machine.
-export type SyncTodoInput = { readonly list: TodoList; readonly dryRun: boolean; readonly concurrency: number };
+// `recordChanges` takes the row of each task the run adds, changes or removes, before the state
+// save that holds the task.
+export type SyncTodoInput = { readonly list: TodoList; readonly dryRun: boolean; readonly concurrency: number; readonly recordChanges?: RecordChanges };
 
 export type SyncTodo = (input: SyncTodoInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -67,7 +74,17 @@ const loadState = async (deps: SyncTodoDeps, path: string, list: TodoList): Prom
   return emptyTodoState(list.id, list.name);
 };
 
-type Done = { readonly apply: (state: TodoState) => TodoState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = {
+  readonly apply: (state: TodoState) => TodoState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
+};
+
+const itemOf = (deps: SyncTodoDeps, input: SyncTodoInput, id: string): ItemOf => ({ sourceKind: 'todo', source: input.list.name, key: id, kbRoot: deps.kbRoot });
+
+// Where the note a task had went under the archive, when it went there.
+const archivedFrom = (aside: SetAside, file: string | undefined): string | undefined => aside.moved.find((move) => move.from === file)?.to;
 
 // The version a task had before this write, set aside under the day of the run so the knowledge base
 // keeps it, whether the task stays at its path or a new due day moved it. Put back when the write fails.
@@ -104,18 +121,33 @@ const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoSta
   }
   // Landed: a file of the version before that would not move is no longer the task's.
   await letGo(deps, aside);
-  const record: TaskRecord = { file, lastModified: task.lastModified, title: task.title };
-  return { apply: (carried) => ({ ...withTask(carried, task.id, record), retry: clearAttempt(carried.retry, task.id) }), counted: { converted: 1 }, notes: {} };
+  const record: TaskRecord = { file, lastModified: task.lastModified, title: task.title, marks: taskMarks(task) };
+  const row = writtenChange({
+    item: itemOf(deps, input, task.id),
+    before: before === undefined ? undefined : { file: before.file, version: before.lastModified, marks: before.marks },
+    after: { file, version: task.lastModified, marks: record.marks },
+    when: task.lastModified,
+    archived: archivedFrom(aside, before?.file),
+  });
+  return {
+    apply: (carried) => ({ ...withTask(carried, task.id, record), retry: clearAttempt(carried.retry, task.id) }),
+    counted: { converted: 1 },
+    notes: {},
+    rows: row === undefined ? [] : [row],
+  };
 };
 
 // A task the list no longer holds. Named in the report by its title, which is the only thing left to
 // call it once the source has stopped answering for its id.
-const archiveGone = async (deps: SyncTodoDeps, roots: Roots, gone: { readonly id: string; readonly record: TaskRecord }): Promise<Done> => {
-  for (const missed of await putAside(deps, [gone.record.file])) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
+const archiveGone = async (deps: SyncTodoDeps, input: SyncTodoInput, gone: { readonly id: string; readonly record: TaskRecord }): Promise<Done> => {
+  const aside = await setAside(deps, [gone.record.file]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
   return {
     apply: (carried) => withoutTask(carried, gone.id),
     counted: { archived: 1 },
     notes: { archived: [{ path: gone.record.title, reason: 'no longer in the list' }] },
+    rows: [removedChange(itemOf(deps, input, gone.id), gone.record.file, archivedFrom(aside, gone.record.file))],
   };
 };
 
@@ -138,17 +170,22 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-const save = async (deps: SyncTodoDeps, path: string, state: TodoState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(path, serializeTodoState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
-};
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: TodoState; readonly rows: ReadonlyArray<Change> };
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: TodoState };
+const save = async (deps: SyncTodoDeps, input: SyncTodoInput, path: string, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(path, serializeTodoState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
 // What the list no longer holds leaves the ledger as it leaves the disk: a task deleted after it was
@@ -179,9 +216,9 @@ const write = async (
   let progressing = carried;
   for (let at = 0; at < planned.length; at += input.concurrency) {
     const results = await writeWindow(deps, input, progressing.state, planned.slice(at, at + input.concurrency));
-    progressing = fold(progressing, results);
-    const saved = await save(deps, `${roots.root}/${TODO_STATE_FILE}`, progressing.state);
+    const saved = await save(deps, input, `${roots.root}/${TODO_STATE_FILE}`, fold(progressing, results));
     if (!saved.ok) return saved;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -197,15 +234,15 @@ const writeIndex = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots
 const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, state: TodoState, tasks: ReadonlyArray<TodoTask>): Promise<Result<SourceRun, StepError>> => {
   const work = todoWorklist(roots.root, state, tasks, deps.pathBudget);
   deps.progress.start(work.write.length, input.list.name);
-  const written = await write(deps, input, roots, { summary: EMPTY, notes: NO_NOTES, state }, work.write);
+  const written = await write(deps, input, roots, { summary: EMPTY, notes: NO_NOTES, state, rows: [] }, work.write);
   deps.progress.done();
   if (!written.ok) return written;
-  const gone = await Promise.all(work.archive.map((entry) => archiveGone(deps, roots, entry)));
+  const gone = await Promise.all(work.archive.map((entry) => archiveGone(deps, input, entry)));
   const done = holding(fold(written.value, gone), tasks);
   // Saved once at the end as well as per window, so a run that found nothing to write still stamps
   // its own file: without it the state carried the date of the last run that happened to find work,
   // and the run report called the list stale on the strength of that.
-  const saved = await save(deps, `${roots.root}/${TODO_STATE_FILE}`, done.state);
+  const saved = await save(deps, input, `${roots.root}/${TODO_STATE_FILE}`, done);
   if (!saved.ok) return saved;
   await writeIndex(deps, input, roots, tasks, done.state);
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
