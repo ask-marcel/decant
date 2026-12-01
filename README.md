@@ -942,6 +942,8 @@ location: Rotterdam, Room 3
 online_meeting: https://teams.microsoft.com/l/meetup-join/...
 recurrence: every week on Monday, from 2026-01-05 until 2026-12-31
 my_response: accepted
+event_id: AAMkAGI...
+series_id: AAMkAGI...
 synced_at: "2026-09-12T14:00:00Z"
 ---
 
@@ -953,6 +955,9 @@ Agenda: ...
 
 - [Venues.xlsx](<Offsite planning.attachments/Venues.xlsx.md>)
 ```
+
+`event_id` is the Graph id of the event. `series_id` is the Graph id of the series master: the
+event itself for a series, the master of an exception, and no line for an event of no series.
 
 Times are in the zone of the knowledge base, and the `timezone:` line names that zone (see Time
 zone). An all-day event shows days, not times. The body is the invitation's text with the markup gone.
