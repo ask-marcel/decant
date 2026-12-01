@@ -26,6 +26,18 @@ describe('one report covering everything a run touched', () => {
     expect(rendered).toContain('- Projets/Findings.xlsx: read-failed: the source timed out');
   });
 
+  it('a failure the source refused is listed without the word permanent, as in the report of the source', () => {
+    const failed = [
+      { path: 'Projets/Plan.docx', reason: 'permanent: the conversion took longer than 120 s and was stopped' },
+      { path: 'Projets/Deck.pptx', reason: 'the pictures could not be read: permanent: accessDenied: Access denied' },
+    ];
+    const rendered = renderGlobalReport({ at: '2026-08-27T21:00:00Z', ran: [{ ...CLEAN, failed }], stale: [] });
+
+    expect(rendered).toContain('- Projets/Plan.docx: the conversion took longer than 120 s and was stopped');
+    expect(rendered).toContain('- Projets/Deck.pptx: the pictures could not be read: accessDenied: Access denied');
+    expect(rendered).not.toContain('permanent');
+  });
+
   it('a source that converted everything says so, rather than showing three empty lists', () => {
     const rendered = renderGlobalReport({ at: '2026-08-27T21:00:00Z', ran: [CLEAN], stale: [] });
 

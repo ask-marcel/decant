@@ -650,6 +650,10 @@ The report of the whole run names each item that decant gave up on, on each run.
 linked files in the mailbox and in group inboxes are different: the report names such a file one
 time, when decant gives up on it.
 
+A line of the report gives the cause that Microsoft 365 or decant gave, for example
+`accessDenied: Access denied`. decant tries each failed item again, also when Microsoft 365 refused
+it, so the line does not say that an error is permanent.
+
 decant reads some things on each run, for example a profile or a section of a notebook. After three
 failed runs, such a thing is still read, but it is not named as a failure again.
 
