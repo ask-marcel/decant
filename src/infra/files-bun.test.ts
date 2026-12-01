@@ -217,9 +217,22 @@ describe('reading the knowledge base from disk', () => {
     const elsewhere = await createBunFiles('linux').writeText(tooLong, 'body');
     const moved = await createBunFiles('win32').move(join(root, 'absent.md'), tooLong);
 
-    expect(onWindows.ok === false && onWindows.error.message).toContain(`the path has ${tooLong.length} characters, and Windows accepts at most 259`);
+    // The count is the one of the file the write puts beside the path, 8 characters longer.
+    expect(onWindows.ok === false && onWindows.error.message).toContain(`the path has ${tooLong.length + 8} characters, and Windows accepts at most 259`);
     expect(elsewhere.ok === false && elsewhere.error.message).not.toContain('Windows accepts');
     expect(moved.ok === false && moved.error.message).toContain('Windows accepts at most 259');
+  });
+
+  // A write goes first to a file 8 characters longer than its path, and that file is the one Windows
+  // refuses. A note at 254 characters with its file at 262 was reported with no word of the length.
+  it('on Windows, a write whose path fits but whose file beside it does not says how long that file is', async () => {
+    const folder = join(root, 'Espace Contoso', 'state.json');
+    const path = join(folder, `${'x'.repeat(255 - folder.length - 1)}`);
+
+    const written = await createBunFiles('win32').writeText(path, 'body');
+
+    expect(path).toHaveLength(255);
+    expect(written.ok === false && written.error.message).toContain('the path has 263 characters, and Windows accepts at most 259');
   });
 
   it('on Windows, a write that fails on a short path says nothing of its length', async () => {

@@ -419,7 +419,8 @@ cuts a name when its path is too long. The cut name keeps its extension and gets
 of a hash of the full name, for example `Contrat de service avec le fournis-4db6e62d.docx.md`.
 decant keeps room below each name for what it adds later, such as the pictures of a document and
 the `_archive/` folder. If a write still fails because its path is too long, the report gives the
-length of the path.
+length of the path that Windows refused. A write goes first to a temporary file, 8 characters longer
+than the path, so the report can give 8 characters more than the path of the note.
 
 Every generated markdown file opens with where it came from. A `source` that is a real SharePoint or
 OneDrive link carries `?web=1`, so clicking it opens the browser viewer directly instead of prompting
