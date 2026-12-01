@@ -6,6 +6,9 @@ export type Config = {
   // How long a path may be as decant writes it: what Windows accepts, less the folders in front of
   // the knowledge base on disk. Absent when the run was given no way to resolve the folder.
   readonly pathBudget?: number;
+  // Why the knowledge base folder is refused: on Windows, a folder too long for the paths decant
+  // writes below it. Absent when the folder is accepted.
+  readonly rootRefusal?: string;
   readonly ocrLang: string;
   readonly ocr: boolean;
   readonly interactive: boolean;
@@ -60,6 +63,24 @@ const kbRootFor = (named: string, platform: string | undefined): string => {
 const pathBudgetFor = (kbRoot: string, resolvePath: ((path: string) => string) | undefined): number | undefined =>
   resolvePath === undefined ? undefined : WINDOWS_PATH_LIMIT - (resolvePath(kbRoot).length - kbRoot.length);
 
+// The deepest path decant makes from its own names, below the knowledge base folder: the note of a
+// mail thread with the file a write puts beside it. `/Mailbox/threads/` (17), the thread folder (a
+// day of 10, an id of 10, a name of 40 and two dashes: 62), `/` (1), the note (a name of 60 and
+// `.md`: 63), and the 8 characters of the write. Names that come from the source (a plan, a bucket,
+// a folder of a site) have no such limit, and a path below them can still go past what Windows takes.
+const ROOM_BELOW_ROOT = 151;
+
+// A folder that leaves less room fails a part of every mailbox sync on Windows, so it is refused
+// before anything is read. Elsewhere the limit does not apply.
+const rootRefusalFor = (kbRoot: string, input: ConfigInput): string | undefined => {
+  if (input.platform !== 'win32' || input.resolvePath === undefined) return undefined;
+  const folder = input.resolvePath(kbRoot);
+  const most = WINDOWS_PATH_LIMIT - ROOM_BELOW_ROOT;
+  return folder.length <= most
+    ? undefined
+    : `the folder ${folder} has ${folder.length} characters, and decant needs ${ROOM_BELOW_ROOT} below it: use a folder of at most ${most} characters`;
+};
+
 // The only module that reads the environment: every other layer takes its values as parameters, so
 // nothing downstream depends on process.env, and the composition root stays testable.
 export const readConfig = (input: ConfigInput): Config => {
@@ -68,6 +89,7 @@ export const readConfig = (input: ConfigInput): Config => {
     logLevel: input.env['KB_LOG_LEVEL'] ?? 'error',
     kbRoot,
     pathBudget: pathBudgetFor(kbRoot, input.resolvePath),
+    rootRefusal: rootRefusalFor(kbRoot, input),
     ocrLang: input.ocrLang,
     ocr: input.ocr ?? false,
     interactive: input.interactive,

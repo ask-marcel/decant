@@ -425,6 +425,14 @@ the `_archive/` folder. If a write still fails because its path is too long, the
 length of the path that Windows refused. A write goes first to a temporary file, 8 characters longer
 than the path, so the report can give 8 characters more than the path of the note.
 
+decant cuts the name of a file, but not the name of a folder. The deepest path that decant makes
+from its own names is the note of a mail thread: 151 characters below the export folder. Thus on
+Windows, `sync`, `update` and `get` refuse an export folder longer than 108 characters, counted from
+the drive letter. The run stops with exit code 2 and a message that gives the length of the folder.
+Windows counts a short folder name, for example `C:/Users/ABCDEF~1`, as you write it. A folder name
+that comes from the source (a plan, a bucket, a folder of a site) has no length limit. Below such a
+folder, a path can still be too long, and the report gives its length.
+
 Every generated markdown file opens with where it came from. A `source` that is a real SharePoint or
 OneDrive link carries `?web=1`, so clicking it opens the browser viewer directly instead of prompting
 to launch a desktop app; a mail conversation or a linked-drive-item source, neither a real URL, is

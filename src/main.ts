@@ -37,6 +37,10 @@ const run = async (): Promise<number> => {
     },
     createBunFiles()
   );
+  if (config.rootRefusal !== undefined) {
+    printLine(config.rootRefusal);
+    return EXIT_BAD_OPTIONS;
+  }
   const deps = buildDeps(config);
   // One thing fetched: the path of its note is the whole answer, alone on stdout for a caller to read.
   if (options.value.command === 'get' && options.value.target !== undefined) {
