@@ -27,7 +27,6 @@ import '../src/infra/list-reader-marcel.ts';
 import '../src/infra/logger.ts';
 import '../src/infra/mail-reader-marcel.ts';
 import '../src/infra/notebook-reader-marcel.ts';
-import '../src/infra/ocr-rapid.ts';
 import '../src/infra/output.ts';
 import '../src/infra/people-reader-marcel.ts';
 import '../src/infra/plan-reader-marcel.ts';
