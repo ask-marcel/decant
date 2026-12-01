@@ -19,7 +19,6 @@ import { createListReaderFake } from '../test-helpers/list-reader-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import { createNotebookReaderFake } from '../test-helpers/notebook-reader-fake.ts';
-import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createPeopleReaderFake } from '../test-helpers/people-reader-fake.ts';
 import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
@@ -51,7 +50,6 @@ const update = async (files: FilesFake, overrides: Partial<DepOverrides>): Promi
     notebook: createNotebookReaderFake(),
     list: createListReaderFake(),
     plan: createPlanReaderFake(),
-    ocr: createOcrFake(),
     prompt: createPromptFake(),
     clock: createClockFake('2026-10-18T09:00:00Z'),
     ...overrides,

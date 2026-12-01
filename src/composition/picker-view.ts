@@ -2,7 +2,6 @@ import {
   renderChangeFile,
   renderChannelPicker,
   renderLibraryPicker,
-  renderOcrGuide,
   renderReportPointer,
   renderSinceQuestion,
   renderSinceRefused,
@@ -25,5 +24,4 @@ export const pickerView: PickerView = {
   sinceRefused: renderSinceRefused,
   stillFresh: renderStillFresh,
   changeFile: renderChangeFile,
-  ocrGuide: renderOcrGuide,
 };
