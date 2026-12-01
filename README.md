@@ -479,11 +479,18 @@ than the path, so the report can give 8 characters more than the path of the not
 
 decant cuts the name of a file, but not the name of a folder. The deepest path that decant makes
 from its own names is the note of a mail thread: 151 characters below the export folder. Thus on
-Windows, `sync`, `update` and `get` refuse an export folder longer than 108 characters, counted from
-the drive letter. The run stops with exit code 2 and a message that gives the length of the folder.
-Windows counts a short folder name, for example `C:/Users/ABCDEF~1`, as you write it. A folder name
-that comes from the source (a plan, a bucket, a folder of a site) has no length limit. Below such a
-folder, a path can still be too long, and the report gives its length.
+Windows, a sync (`decant`, `decant update`, or a source that you name) refuses an export folder
+longer than 108 characters, counted from the drive letter. The run stops with exit code 2 and a
+message that gives the length of the folder. Windows counts a short folder name, for example
+`C:/Users/ABCDEF~1`, as you write it. A folder name that comes from the source (a plan, a bucket, a
+folder of a site) has no length limit. Below such a folder, a path can still be too long, and the
+report gives its length.
+
+`decant get` writes one item, thus it accepts an export folder of all lengths. decant cuts the names
+to the room that the folder leaves. If the path of the note is still too long, the get stops with
+exit code 1. The message gives the path that Windows refused and its length. If decant cannot write
+an attachment or a linked file of a conversation, the get also stops with exit code 1. The message
+gives the path of the note, and the path and the length of each file that decant did not write.
 
 Every generated markdown file opens with where it came from. A `source` that is a real SharePoint or
 OneDrive link carries `?web=1`, so clicking it opens the browser viewer directly instead of prompting

@@ -2,6 +2,7 @@ import type { GetTarget } from '../domain/get-target.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { Result } from '../domain/result.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import { err, ok } from '../domain/result.ts';
 import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
@@ -60,6 +61,19 @@ const oldestOf = async (deps: GetMailDeps, conversationId: string): Promise<Resu
   return oldest === undefined ? NOTHING_HAS_IT : ok(oldest);
 };
 
+// A file of the thread whose write failed: on Windows, mostly a path too long, which the reason
+// says with the path and its length. A file that failed for another reason is said in the thread.
+const WRITE_FAILED = 'write-failed:';
+
+// The note is written after the files of the thread, so it can land while a file under it did not.
+// A get answers for the whole conversation, so a file it could not write fails it.
+const unwritten = (note: string, filesFailed: ReadonlyArray<ReportEntry>): Result<Got, StepError> => {
+  const lost = filesFailed.filter((entry) => entry.reason.startsWith(WRITE_FAILED));
+  if (lost.length === 0) return ok({ path: note });
+  const named = lost.map((entry) => `${entry.path}: ${entry.reason}`).join('; ');
+  return failed('writeThread', 'write-failed', `the thread is at ${note}, but these files of it could not be written: ${named}`);
+};
+
 // The thread is named from the oldest message, as a sync names it: a reply carries a later time, and
 // read from one the same conversation would land in a second place.
 const write = async (deps: GetMailDeps, input: GetMailInput, conversationId: string, oldest: MailMessage): Promise<Result<Got, StepError>> => {
@@ -78,7 +92,7 @@ const write = async (deps: GetMailDeps, input: GetMailInput, conversationId: str
   });
   if (!written.ok) return failed('writeThread', written.error.kind, written.error.message);
   if (written.value.kind === 'empty') return failed('writeThread', 'empty', 'the conversation holds no message to write');
-  return ok({ path: `${deps.mailboxRoot}/${written.value.thread.record.file}` });
+  return unwritten(`${deps.mailboxRoot}/${written.value.thread.record.file}`, written.value.thread.filesFailed);
 };
 
 export const createGetMail =

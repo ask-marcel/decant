@@ -21,4 +21,13 @@ describe('a knowledge base folder too long for what decant writes below it', () 
     expect(readConfig(input({ platform: 'linux', resolvePath: () => folderOf(200) })).rootRefusal).toBeUndefined();
     expect(readConfig(input({ platform: 'win32' })).rootRefusal).toBeUndefined();
   });
+
+  // `decant get` writes one note, and its write says the path and its length when Windows refuses it.
+  // Refused at the start, three gets with folders of 121 to 127 characters lost a note that fitted.
+  it('on Windows, a get with a folder of 109 characters is not refused, and its names are still cut to the room the folder leaves', () => {
+    const config = readConfig(input({ platform: 'win32', resolvePath: () => folderOf(109), getsOne: true }));
+
+    expect(config.rootRefusal).toBeUndefined();
+    expect(config.pathBudget).toBe(259 - (109 - 'kb'.length));
+  });
 });

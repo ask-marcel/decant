@@ -26,6 +26,9 @@ export type ConfigInput = {
   // Turns the knowledge base folder into the absolute path it is on disk. Given rather than called
   // here, since the answer depends on the folder the run was started in.
   readonly resolvePath?: (path: string) => string;
+  // A `decant get`: it writes one note, and a write that Windows refuses says the path and its
+  // length, so its folder is not refused at the start.
+  readonly getsOne?: boolean;
   readonly ocrLang: string;
   readonly ocr?: boolean;
   readonly interactive: boolean;
@@ -70,10 +73,10 @@ const pathBudgetFor = (kbRoot: string, resolvePath: ((path: string) => string) |
 // a folder of a site) have no such limit, and a path below them can still go past what Windows takes.
 const ROOM_BELOW_ROOT = 151;
 
-// A folder that leaves less room fails a part of every mailbox sync on Windows, so it is refused
+// A folder that leaves less room fails a part of every mailbox sync on Windows, so a sync is refused
 // before anything is read. Elsewhere the limit does not apply.
 const rootRefusalFor = (kbRoot: string, input: ConfigInput): string | undefined => {
-  if (input.platform !== 'win32' || input.resolvePath === undefined) return undefined;
+  if (input.getsOne === true || input.platform !== 'win32' || input.resolvePath === undefined) return undefined;
   const folder = input.resolvePath(kbRoot);
   const most = WINDOWS_PATH_LIMIT - ROOM_BELOW_ROOT;
   return folder.length <= most

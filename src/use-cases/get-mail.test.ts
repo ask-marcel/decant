@@ -8,7 +8,7 @@ import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import type { Got } from './get-file.ts';
 import { createGetMail } from './get-mail.ts';
-import type { RenderThreadInput, RenderThreadOutcome } from './render-thread.ts';
+import type { RenderedThread, RenderThreadInput, RenderThreadOutcome } from './render-thread.ts';
 import type { MailReaderError } from './ports/mail-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 
@@ -30,24 +30,30 @@ const message = (over: Partial<MailMessage> = {}): MailMessage => ({
 
 const REPLY = message({ id: 'AAMk-reply', subject: 'RE: Contrat Contoso', received: '2026-11-12T08:00:00Z' });
 
-const rendered: RenderThreadOutcome = {
-  kind: 'rendered',
-  thread: {
-    record: {
-      folder: '2026-11-10-abc1234567-contrat-contoso',
-      conversationIds: [CONV],
-      file: NOTE,
-      messageIds: ['AAMk-first', 'AAMk-reply'],
-      lastMessage: REPLY.received,
-      attachments: [],
-      inlineImages: [],
-    },
-    linked: {},
-    attachments: {},
-    filesSkipped: [],
-    filesFailed: [],
+const THREAD: RenderedThread = {
+  record: {
+    folder: '2026-11-10-abc1234567-contrat-contoso',
+    conversationIds: [CONV],
+    file: NOTE,
+    messageIds: ['AAMk-first', 'AAMk-reply'],
+    lastMessage: REPLY.received,
+    attachments: [],
+    inlineImages: [],
   },
+  linked: {},
+  attachments: {},
+  filesSkipped: [],
+  filesFailed: [],
 };
+
+const rendered: RenderThreadOutcome = { kind: 'rendered', thread: THREAD };
+
+// The thread written, with files of it that failed, as the rendering reports them.
+const failing = (...filesFailed: RenderedThread['filesFailed']): Result<RenderThreadOutcome, MailReaderError> => ok({ kind: 'rendered', thread: { ...THREAD, filesFailed } });
+
+// What the write says when Windows refuses a path as too long.
+const tooLong = (path: string, length: number): string =>
+  `write-failed: ENOENT: no such file or directory, open '${path}.~1a2b3c' (the path has ${length} characters, and Windows accepts at most 259)`;
 
 type Seeds = { reader?: MailReaderSeed; outcome?: Result<RenderThreadOutcome, MailReaderError> };
 
@@ -150,5 +156,49 @@ describe('getting one mail conversation', () => {
 
     expect(refused.got).toEqual({ ok: false, error: { step: 'writeThread', cause: 'permanent', message: 'thread refused' } });
     expect(empty.got).toEqual({ ok: false, error: { step: 'writeThread', cause: 'empty', message: 'the conversation holds no message to write' } });
+  });
+
+  // A get in a long export folder is not refused at the start: Windows refuses the write, and the
+  // write says the path and its length.
+  it('a thread whose note is too long for Windows fails at writeThread, with the path and its length', async () => {
+    const note = `kb/Picked/Mailbox/${NOTE}`;
+    const { got } = await get({ kind: 'mail', id: 'AAMk-reply' }, { outcome: err({ kind: 'permanent', message: tooLong(note, 270) }) });
+
+    expect(got).toEqual({ ok: false, error: { step: 'writeThread', cause: 'permanent', message: tooLong(note, 270) } });
+  });
+
+  // The note is written after the files of the thread, and can fit where a file under it does not.
+  // A get that answered with the note alone left the file missing without a word.
+  it('a thread whose attachment could not be written fails at writeThread, naming the note, the attachment, its path and its length', async () => {
+    const attachment = 'kb/Picked/Mailbox/threads/2026-11-10-abc1234567-contrat-contoso/_attachments/Offre-4db6e62d.pdf.md';
+    const { got } = await get({ kind: 'mail', id: 'AAMk-reply' }, { outcome: failing({ path: `${NOTE}: Offre.pdf`, reason: tooLong(attachment, 263) }) });
+
+    expect(got).toEqual({
+      ok: false,
+      error: {
+        step: 'writeThread',
+        cause: 'write-failed',
+        message: `the thread is at kb/Picked/Mailbox/${NOTE}, but these files of it could not be written: ${NOTE}: Offre.pdf: ${tooLong(attachment, 263)}`,
+      },
+    });
+  });
+
+  it('a thread whose linked files could not be written fails at writeThread the same way, naming each linked file', async () => {
+    const linked = 'kb/Picked/Mailbox/threads/2026-11-10-abc1234567-contrat-contoso/Tarifs 2027-9c1d2e3f.xlsx.md';
+    const sheet = { path: `${NOTE}: Tarifs 2027.xlsx`, reason: tooLong(linked, 261) };
+    const deck = { path: `${NOTE}: Revue.pptx`, reason: tooLong(linked, 262) };
+    const { got } = await get({ kind: 'mail', id: 'AAMk-reply' }, { outcome: failing(sheet, deck) });
+
+    expect(got.ok === false && got.error.message).toBe(
+      `the thread is at kb/Picked/Mailbox/${NOTE}, but these files of it could not be written: ${sheet.path}: ${sheet.reason}; ${deck.path}: ${deck.reason}`
+    );
+  });
+
+  // A file the conversion could not read is a fact about the file, and a sync reports it the same
+  // way: the get still answers with the thread.
+  it('a thread whose attachment failed for a reason other than its write still answers with its note', async () => {
+    const { got } = await get({ kind: 'mail', id: 'AAMk-reply' }, { outcome: failing({ path: `${NOTE}: Offre.pdf`, reason: 'transient: Graph is busy' }) });
+
+    expect(got).toEqual({ ok: true, value: { path: `kb/Picked/Mailbox/${NOTE}` } });
   });
 });

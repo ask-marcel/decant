@@ -4,7 +4,7 @@ import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
 import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import type { FilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createOcrFake } from '../test-helpers/ocr-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
@@ -40,9 +40,10 @@ const justFits = (folder: string, name: string): number => folder.length + 1 + n
 const get = async (
   seed: DriveReaderSeed = {},
   maxBytes = 50 * 1024 * 1024,
-  pathBudget?: number
+  pathBudget?: number,
+  filesSeed: FilesFakeSeed = {}
 ): Promise<{ got: Result<Got, StepError>; files: FilesFake; reader: ReturnType<typeof createDriveReaderFake> }> => {
-  const files = createFilesFake();
+  const files = createFilesFake(filesSeed);
   const reader = createDriveReaderFake({ links: { [LINK]: FILE }, items: { '01QBR': item(), root: LIBRARY }, markdown: { '01QBR': '# Quarterly review' }, ...seed });
   const convertFile = createConvertFile({ reader, files, ocr: createOcrFake(), clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake(), pathBudget });
   const getFile = createGetFile({ drive: reader, convertFile, kbRoot: 'kb', pathBudget });
@@ -130,6 +131,15 @@ describe('getting one file by its address', () => {
     const { got } = await get({ failItems: { '01QBR': { kind: 'permanent', message: 'locked' } } });
 
     expect(got.ok === false && got.error).toMatchObject({ step: 'convert', cause: 'failed' });
+  });
+
+  // Windows answers a path too long with ENOENT, and the write adds the path and its length. A get
+  // in a long export folder is not refused at the start: this message is what it gets instead.
+  it('a file whose note is too long for Windows fails at convert, with the path and the length the write gave', async () => {
+    const tooLong = "ENOENT: no such file or directory, open 'kb/Picked/Files/Pepco/QBR.docx.md.~1a2b3c' (the path has 268 characters, and Windows accepts at most 259)";
+    const { got } = await get({}, undefined, undefined, { failWriteWith: { kind: 'write-failed', path: 'kb/Picked/Files/Pepco/QBR.docx.md', message: tooLong } });
+
+    expect(got).toEqual({ ok: false, error: { step: 'convert', cause: 'failed', message: `write-failed: ${tooLong}` } });
   });
 
   it('a spreadsheet is answered with its note, not the copy of the workbook kept beside it', async () => {
