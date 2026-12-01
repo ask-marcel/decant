@@ -261,7 +261,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = given(overrides.progress, () => createStderrProgress());
   const pathBudget = config.pathBudget;
-  const convertFile = createConvertFile({ reader, files, ocr, clock, logger, progress, pathBudget });
+  const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
   const syncSite = createSyncSite({ reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({ reader: mail, files, ocr, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });

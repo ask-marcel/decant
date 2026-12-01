@@ -105,7 +105,7 @@ const run = async (seeds: Seeds = {}): Promise<Ran> => {
     progress,
     kbRoot: 'kb',
     timezone: seeds.timezone ?? 'UTC',
-    convertFile: createConvertFile({ reader: drive, files, ocr, clock, logger, progress: createProgressFake() }),
+    convertFile: createConvertFile({ reader: drive, files, clock, logger, progress: createProgressFake() }),
   });
   const outcome = await syncChats({ dryRun: false, concurrency: 4, maxBytes: 50 * 1024 * 1024, all: true, ...seeds.input });
   return outcome.ok

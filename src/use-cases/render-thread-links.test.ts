@@ -63,7 +63,7 @@ describe('a thread written again and the documents it links to', () => {
       timezone: 'Europe/Paris',
       pathBudget: over.pathBudget,
       convertAttachment: createConvertAttachment({ reader, files, ocr: createOcrFake(), logger, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
-      convertFile: createConvertFile({ reader: drive, files, ocr: createOcrFake(), clock: createClockFake(), logger, progress, pathBudget: over.pathBudget }),
+      convertFile: createConvertFile({ reader: drive, files, clock: createClockFake(), logger, progress, pathBudget: over.pathBudget }),
     });
     const result = await render({
       threadId: THREAD_ID,
