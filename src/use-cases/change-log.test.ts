@@ -124,6 +124,43 @@ describe('the file naming each item a run changed, written as the run goes', () 
     ]);
   });
 
+  it('a row for a mail that moved names the mail by message_id, beside its thread and the two folders', async () => {
+    const moved: Change = {
+      sourceKind: 'mailbox',
+      source: 'Mailbox',
+      key: '<contrat@example.com>',
+      kind: 'moved',
+      what: ['folder'],
+      who: 'unknown',
+      when: '2026-05-13T08:00:00Z',
+      threadId: 'a3f9c1e0d2',
+      messageId: 'm1-archived',
+      folder: 'Archive',
+      previousFolder: 'Inbox',
+    };
+    const { log, appended } = open();
+    await log.record([moved]);
+    expect(linesOf(appended)).toEqual([
+      {
+        run: STARTED,
+        source_kind: 'mailbox',
+        source: 'Mailbox',
+        key: '<contrat@example.com>',
+        kind: 'moved',
+        what: ['folder'],
+        who: 'unknown',
+        when: '2026-05-13T08:00:00Z',
+        path: null,
+        previous_path: null,
+        archive_path: null,
+        thread_id: 'a3f9c1e0d2',
+        message_id: 'm1-archived',
+        folder: 'Archive',
+        previous_folder: 'Inbox',
+      },
+    ]);
+  });
+
   it('a run in which no source recorded a row writes no file and closes with nothing', async () => {
     const { log, appended } = open();
     expect(await log.record([])).toEqual(ok(undefined));

@@ -24,6 +24,8 @@ export type Change = {
   readonly previousPath?: string;
   readonly archivePath?: string;
   readonly threadId?: string;
+  // The Graph id of a mail that moved, in the folder it is in now.
+  readonly messageId?: string;
   readonly newMessageIds?: ReadonlyArray<string>;
   readonly removedMessageIds?: ReadonlyArray<string>;
   readonly folder?: string | null;
@@ -52,6 +54,7 @@ export const expiredRunFolders = (names: ReadonlyArray<string>, at: string, days
 
 const SPECIFIC: ReadonlyArray<readonly [keyof Change, string]> = [
   ['threadId', 'thread_id'],
+  ['messageId', 'message_id'],
   ['newMessageIds', 'new_message_ids'],
   ['removedMessageIds', 'removed_message_ids'],
   ['folder', 'folder'],

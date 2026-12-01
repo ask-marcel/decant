@@ -153,6 +153,10 @@ folders that are more than 7 days old at the end of each run. `--keep-runs <days
 number. Today only the mailbox gives rows. The fields, their values and the rule of the stamp are
 in [docs/change-file.md](docs/change-file.md).
 
+The mailbox gives a row for each thread that changed: a new or removed message, a flag, a category,
+an importance, a read, or an edited draft. It also gives a row for each mail that moved to a
+different folder, with the `Message-ID` of the mail as its key.
+
 ### Get one file or one mail conversation
 
 `decant get` gets one item, not a full source. It takes one value:
