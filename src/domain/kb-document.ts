@@ -15,7 +15,6 @@ export type DocumentStamp = {
   // The file the text was read out of, where reading it loses what the file holds: a workbook keeps
   // its formulas, sheets and charts nowhere else.
   readonly original?: string;
-  readonly ocr?: string;
   readonly zipEntry?: string;
 };
 
@@ -41,7 +40,6 @@ export const stampOf = (stamp: DocumentStamp): string =>
     ['pdf', stamp.pdf],
     ['image', stamp.image],
     ['original', stamp.original],
-    ['ocr', stamp.ocr],
     ['zip_entry', stamp.zipEntry],
   ]);
 
