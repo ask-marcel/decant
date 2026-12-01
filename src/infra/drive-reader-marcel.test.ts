@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape, MarcelCommand } from './drive-reader-marcel.ts';
-import { createDriveReaderFromApi } from './drive-reader-marcel.ts';
+import { createDriveReaderFromApi, createMarcelCall } from './drive-reader-marcel.ts';
 
 type Recorded = { readonly name: string; readonly params: Record<string, string>; readonly local: boolean };
 
@@ -630,6 +630,50 @@ describe('reacting to the ways Graph fails', () => {
 
     expect((await reader.markdown({ driveId: 'b!one', itemId: '01A' })).ok).toBe(false);
     expect(recorded).toHaveLength(1);
+  });
+
+  // The library answers a `.json` file with a status of 500, and fails the same way on each try. Read
+  // as a server error, it cost 50 seconds of retries on each file and on each run.
+  const ENVELOPE = err<GraphErrorShape>({
+    type: 'api_error',
+    status: 500,
+    message: 'unexpected envelope: response had no @microsoft.graph.downloadUrl, no base64 bytes, and no text body',
+  });
+  const UNREAD = {
+    kind: 'permanent',
+    status: 500,
+    message: 'the library cannot read this file: unexpected envelope: response had no @microsoft.graph.downloadUrl, no base64 bytes, and no text body',
+  } as const;
+
+  it('the text of a file the library cannot read fails at once, saying so, and is not asked for again', async () => {
+    const recorded: Recorded[] = [];
+    const reader = createDriveReaderFromApi({
+      graph: {},
+      fs: {},
+      commands: registry({ 'get-drive-item': [ok({ id: '01J', name: 'settings.json' })], 'download-drive-item-content': [ENVELOPE, ok({ base64: '' })] }, recorded),
+      sleep: async () => undefined,
+      convertBytes: async () => ok({ text: 'never' }),
+    });
+
+    expect(await reader.markdown({ driveId: 'b!one', itemId: '01J' })).toEqual({ ok: false, error: UNREAD });
+    expect(recorded.map((call) => call.name)).toEqual(['get-drive-item', 'download-drive-item-content']);
+  });
+
+  it('the bytes of a file the library cannot read fail at once, saying so, and are not asked for again', async () => {
+    const { reader, recorded } = readerFor({ 'download-drive-item-content': [ENVELOPE, ok({ base64: '' })] });
+
+    expect(await reader.bytes({ driveId: 'b!one', itemId: '01J' })).toEqual({ ok: false, error: UNREAD });
+    expect(recorded).toHaveLength(1);
+  });
+
+  // Every reader runs its commands through this call, the mailbox and the group inboxes among them.
+  it('an attachment the library cannot read fails at once in the call every reader shares', async () => {
+    const answers = [ENVELOPE, ok({})];
+    const attachment: MarcelCommand = { execute: async () => answers.shift() ?? ok({}) };
+    const call = createMarcelCall({ graph: {}, fs: {}, commands: { 'get-mail-attachment': attachment }, sleep: async () => undefined });
+
+    expect(await call('get-mail-attachment', { messageId: 'AAMk1', attachmentId: 'AAMkA' })).toEqual({ ok: false, error: UNREAD });
+    expect(answers).toHaveLength(1);
   });
 
   it('a command that throws instead of answering fails that one call, not the whole run', async () => {
