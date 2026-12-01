@@ -2,12 +2,16 @@ import { relative as pathBetween } from 'node:path/posix';
 import { renderEventAttachment, renderEventDocument } from '../domain/calendar-document.ts';
 import type { EventAttachmentLink, RenderEventInput } from '../domain/calendar-document.ts';
 import type { CalendarEvent, EventChange } from '../domain/calendar-event.ts';
+import type { Change } from '../domain/change-row.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import {
   CALENDAR_ID,
   CALENDAR_NAME,
   CALENDAR_STATE_VERSION,
   emptyCalendarState,
   eventFileFor,
+  eventMarks,
   parseCalendarState,
   serializeCalendarState,
   seriesLinksOf,
@@ -28,6 +32,7 @@ import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -36,8 +41,9 @@ import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Attempts } from '../domain/retry-ledger.ts';
 import { expiredCursor } from './graph-status.ts';
-import { putAside } from './put-aside.ts';
+import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
+import { recordRows } from './record-rows.ts';
 
 export const CALENDAR_STATE_FILE = '.sync-state.json';
 
@@ -60,7 +66,9 @@ export type SyncCalendarDeps = {
 
 // `since` as the mailbox takes it: events starting before that day are listed by the delta and not
 // written, and the cursor moves past them, because Outlook's delta cannot narrow by date.
-export type SyncCalendarInput = { readonly dryRun: boolean; readonly concurrency: number; readonly since?: string };
+// `recordChanges` takes the row of each event the run adds, changes or removes, before the state save
+// that holds the event.
+export type SyncCalendarInput = { readonly dryRun: boolean; readonly concurrency: number; readonly since?: string; readonly recordChanges?: RecordChanges };
 
 export type SyncCalendar = (input: SyncCalendarInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -83,12 +91,33 @@ const loadState = async (deps: SyncCalendarDeps, path: string): Promise<Calendar
   return emptyCalendarState();
 };
 
-type Done = { readonly apply: (state: CalendarState) => CalendarState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = {
+  readonly apply: (state: CalendarState) => CalendarState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
+};
 
 const NOTHING: Done = { apply: (carried) => carried, counted: {}, notes: {} };
 
-const moveAside = async (deps: SyncCalendarDeps, output: string, what: string): Promise<void> => {
-  for (const missed of await putAside(deps, [output])) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+const itemOf = (deps: SyncCalendarDeps, id: string): ItemOf => ({ sourceKind: 'calendar', source: CALENDAR_NAME, key: id, kbRoot: deps.kbRoot });
+
+// The file put aside, and where it went under the archive when it went there.
+const moveAside = async (deps: SyncCalendarDeps, output: string, what: string): Promise<string | undefined> => {
+  const aside = await setAside(deps, [output]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+  return aside.moved[0]?.to;
+};
+
+// Each file put aside, and where the note went under the archive when it went there.
+const moveAllAside = async (deps: SyncCalendarDeps, outputs: ReadonlyArray<string>, note: string | undefined, what: string): Promise<string | undefined> => {
+  let archived: string | undefined;
+  for (const output of outputs) {
+    const to = await moveAside(deps, output, what);
+    if (output === note) archived = to;
+  }
+  return archived;
 };
 
 // A deleted event: what it wrote goes to the archive, and it is named in the report by its
@@ -99,15 +128,25 @@ const archiveGone = async (deps: SyncCalendarDeps, state: CalendarState, id: str
   const record = state.events[id];
   const forget = (carried: CalendarState): CalendarState => ({ ...carried, retry: forgetAttempts(carried.retry, [id]) });
   if (record === undefined) return state.retry?.[id] === undefined ? NOTHING : { apply: forget, counted: {}, notes: {} };
-  for (const output of record.outputs) await moveAside(deps, output, 'archive');
-  return { apply: (carried) => forget(withoutEvent(carried, id)), counted: { archived: 1 }, notes: { archived: [{ path: record.subject, reason: 'deleted from the calendar' }] } };
+  const archived = await moveAllAside(deps, record.outputs, record.file, 'archive');
+  return {
+    apply: (carried) => forget(withoutEvent(carried, id)),
+    counted: { archived: 1 },
+    notes: { archived: [{ path: record.subject, reason: 'deleted from the calendar' }] },
+    rows: [removedChange(itemOf(deps, id), record.file, archived)],
+  };
 };
 
 // The files an earlier version of the event wrote that this version did not write again: the copy
-// under the day it used to start, an attachment it no longer carries. Put aside, never deleted.
-const archiveSuperseded = async (deps: SyncCalendarDeps, before: EventRecord | undefined, after: ReadonlyArray<string>): Promise<void> => {
-  for (const output of (before?.outputs ?? []).filter((path) => !after.includes(path))) await moveAside(deps, output, 'supersede');
-};
+// under the day it used to start, an attachment it no longer carries. Put aside, never deleted. The
+// answer is where the earlier note went, when it went.
+const archiveSuperseded = async (deps: SyncCalendarDeps, before: EventRecord | undefined, after: ReadonlyArray<string>): Promise<string | undefined> =>
+  moveAllAside(
+    deps,
+    (before?.outputs ?? []).filter((path) => !after.includes(path)),
+    before?.file,
+    'supersede'
+  );
 
 const MARKDOWN = '.md';
 
@@ -264,7 +303,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     };
   }
   const outputs = [file, ...attached.outputs];
-  await archiveSuperseded(deps, before, outputs);
+  const archived = await archiveSuperseded(deps, before, outputs);
   const record: EventRecord = {
     file,
     lastModified: event.lastModified,
@@ -272,12 +311,21 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     outputs,
     ...(attached.failed.length > 0 ? { owed: true } : {}),
     ...seriesNoteFor(event, links),
+    marks: eventMarks(event),
   };
   const owing = owingFor(state, event, attached.failed);
+  const row = writtenChange({
+    item: itemOf(deps, event.id),
+    before: before === undefined ? undefined : { file: before.file, version: before.lastModified, marks: before.marks },
+    after: { file, version: event.lastModified, marks: record.marks },
+    when: event.lastModified,
+    archived,
+  });
   return {
     apply: (carried) => ({ ...withEvent(carried, event.id, record), retry: owing.retry(carried.retry) }),
     counted: { converted: 1, failed: attached.failed.length, skipped: attached.skipped.length },
     notes: { failed: owing.failed, skipped: attached.skipped },
+    rows: row === undefined ? [] : [row],
   };
 };
 
@@ -375,17 +423,22 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: CalendarState };
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: CalendarState; readonly rows: ReadonlyArray<Change> };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-const save = async (deps: SyncCalendarDeps, state: CalendarState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, serializeCalendarState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
+const save = async (deps: SyncCalendarDeps, input: SyncCalendarInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(`${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, serializeCalendarState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
 // An event named for the reader: by its subject, or as what it is when it has none or never arrived.
@@ -420,9 +473,9 @@ const writeChanged = async (
   let progressing = carried;
   for (let at = 0; at < ids.length; at += input.concurrency) {
     const next = fold(progressing, await writeWindow(deps, input, progressing, ids.slice(at, at + input.concurrency), relink));
-    const saved = next.state === progressing.state ? ok(undefined) : await save(deps, next.state);
+    const saved = next.state === progressing.state ? ok(next) : await save(deps, input, next);
     if (!saved.ok) return saved;
-    progressing = next;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -473,7 +526,7 @@ const finish = async (
   done: Progressing,
   deltaLink: string | undefined
 ): Promise<Result<SourceRun, StepError>> => {
-  const saved = await save(deps, cursorAfter(done, deltaLink, input.since));
+  const saved = await save(deps, input, { ...done, state: cursorAfter(done, deltaLink, input.since) });
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, done.summary, notes);
@@ -513,7 +566,7 @@ export const createSyncCalendar =
     deps.logger.info('calendar.delta', { changed: ids.length, removed: delta.value.changes.length - ids.length });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     deps.progress.start(ids.length, CALENDAR_NAME);
-    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state }, gone), ids, RELINK_NONE);
+    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [] }, gone), ids, RELINK_NONE);
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;
