@@ -7,7 +7,7 @@ import { skipReason } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { ConvertFile, Placement } from './convert-file.ts';
-import type { DriveReader, ItemRef } from './ports/drive-reader.ts';
+import type { DriveReader, DriveReaderError, ItemRef } from './ports/drive-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 
 // One file, asked for by its address, where a sync takes a whole library. It lands under `Picked`,
@@ -85,12 +85,22 @@ const namedBy = async (deps: GetFileDeps, document: OfficeDocument): Promise<Res
   return failed('resolveAddress', 'not-found', NOT_FOUND);
 };
 
+// Graph refuses an address in the same words whether no file is there or the user may not open it,
+// and the words are its own. A sentence a user can act on comes first, and Graph's words stay after
+// it, so a report to the maintainer still carries the code.
+const unresolved = (error: DriveReaderError): Result<never, StepError> =>
+  failed(
+    'resolveAddress',
+    error.kind,
+    error.kind === 'permanent' ? `no file is at this address, or you cannot open it: check the address, or ask its owner for access (Graph: ${error.message})` : error.message
+  );
+
 // Graph resolves a sharing link and the address a file sits at. The address Office gives a document
 // it does not, so that one is followed by the name and the id it carries.
 const find = async (deps: GetFileDeps, url: string): Promise<Result<Found, StepError>> => {
   const ref = await deps.drive.fromLink(url);
   const document = officeDocumentOf(url);
-  if (!ref.ok) return document === undefined ? failed('resolveAddress', ref.error.kind, ref.error.message) : namedBy(deps, document);
+  if (!ref.ok) return document === undefined ? unresolved(ref.error) : namedBy(deps, document);
   const item = await deps.drive.item(ref.value);
   return item.ok ? ok({ ref: ref.value, item: item.value }) : failed('readFile', item.error.kind, item.error.message);
 };
