@@ -115,6 +115,8 @@ const factsOf = (message: MailMessage, folder: string): string =>
     fact('folder', folder),
     // A draft reads like the mail beside it, so the line says that nobody received it.
     message.isDraft === true ? 'not sent' : '',
+    // Nearly every mail was read, so only the one still waiting is written.
+    message.isRead === false ? 'unread' : '',
     fact('flag', flagWord(message.flag)),
     fact('importance', standsOut(message.importance)),
     fact('categories', (message.categories ?? []).join(', ')),
@@ -122,9 +124,20 @@ const factsOf = (message: MailMessage, folder: string): string =>
     .filter((part) => part.length > 0)
     .join(' · ');
 
+const id = (label: string, value: string): string => (value.length === 0 ? '' : `${label} \`${value}\``);
+
+// The ids to act on one mail with: the Graph id, the Message-ID that stays when the mail moves, and
+// where Outlook opens it. A post of a group inbox has neither of the last two, and gets no line.
+const idsOf = (message: MailMessage): string => {
+  const internetMessageId = message.internetMessageId ?? '';
+  const webLink = message.webLink ?? '';
+  if (internetMessageId.length === 0 && webLink.length === 0) return '';
+  return [id('message_id', message.id), id('internet_message_id', internetMessageId), id('web_link', webLink)].filter((part) => part.length > 0).join(' · ');
+};
+
 const section = (part: ThreadPart, timezone: string, folders: Readonly<Record<string, string>>): string => {
-  const facts = factsOf(part.message, folders[part.message.folderId ?? ''] ?? '');
-  return [heading(part, timezone), ...(facts.length === 0 ? [] : [facts]), bodyOf(part)].join('\n\n');
+  const lines = [factsOf(part.message, folders[part.message.folderId ?? ''] ?? ''), idsOf(part.message)].filter((line) => line.length > 0);
+  return [heading(part, timezone), ...lines, bodyOf(part)].join('\n\n');
 };
 
 // One file holds the whole conversation, oldest message first, each under its own heading. Quoted

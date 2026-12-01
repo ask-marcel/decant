@@ -19,6 +19,9 @@ const message = (over: Partial<MailMessage> = {}): MailMessage => ({
   internetMessageId: '<AM0PR04MB6f21@contoso.com>',
   isDraft: false,
   preview: 'Hi Valerie, the figures are attached.',
+  isRead: true,
+  modified: '2026-05-12T09:35:00Z',
+  webLink: 'https://outlook.office365.com/owa/?ItemID=m1',
   ...over,
 });
 
@@ -43,6 +46,9 @@ describe('recording what each message of a thread was', () => {
       preview: 'Hi Valerie, the figures are attached.',
       attachments: ['Contrat.docx'],
       linked: ['Rapport.docx'],
+      isRead: true,
+      modified: '2026-05-12T09:35:00Z',
+      webLink: 'https://outlook.office365.com/owa/?ItemID=m1',
     });
   });
 
@@ -74,7 +80,10 @@ describe('recording what each message of a thread was', () => {
       preview: '',
       attachments: [],
       linked: [],
+      modified: '',
+      webLink: '',
     });
+    expect(messageRecordOf(bare, { folder: '', attachments: [], linked: [] }).isRead).toBeUndefined();
     expect(messageRecordOf(message({ isDraft: true }), CARRIED).draft).toBe(true);
   });
 });
@@ -123,6 +132,18 @@ describe('reading the message records back', () => {
     expect(parseMessageRecords(undefined)).toBeUndefined();
     expect(parseMessageRecords('nope')).toBeUndefined();
     expect(parseMessageRecords([])).toStrictEqual([]);
+  });
+
+  // A thread written before decant kept the read state has no read state and no change time to
+  // compare: a read or an edit is told only once the thread is written again.
+  it('a record written before the read state was kept reads back with no read state, no change time and no link', () => {
+    const [read] = parseMessageRecords([{ id: 'm1', folderId: 'AAMk-inbox', internetMessageId: '<a@contoso.com>' }]) ?? [];
+
+    expect(read?.isRead).toBeUndefined();
+    expect(read?.modified).toBeUndefined();
+    expect(read?.webLink).toBeUndefined();
+    expect(parseMessageRecords([{ id: 'm1', isRead: false }])?.[0]?.isRead).toBe(false);
+    expect(parseMessageRecords([{ id: 'm1', isRead: 'no' }])?.[0]?.isRead).toBeUndefined();
   });
 
   it('an entry with no id is dropped, and a field of the wrong kind reads as empty', () => {

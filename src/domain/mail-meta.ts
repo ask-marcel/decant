@@ -98,6 +98,9 @@ export type MessageRow = {
   readonly thread_id: string;
   readonly message_id: string;
   readonly internet_message_id: string;
+  // Null for a message recorded before the read state was kept.
+  readonly is_read: boolean | null;
+  readonly web_link: string;
 };
 
 // The day and the `HH:MM` a message arrived, where the knowledge base counts its days, and nothing for
@@ -145,6 +148,8 @@ const messageRow = (message: MessageRecord, placed: Placed, own: ReadonlySet<str
   thread_id: placed.threadId,
   message_id: message.id,
   internet_message_id: message.internetMessageId,
+  is_read: message.isRead ?? null,
+  web_link: message.webLink ?? '',
 });
 
 // Every message of every thread, written from the state the way the thread index is: an ordinary run

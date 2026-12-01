@@ -318,6 +318,48 @@ describe('the line under each heading', () => {
       })
     ).toMatch(/^to ann@example.com · cc /);
   });
+
+  // Nearly every mail in a mailbox was read, so only the one still waiting is written, the way only
+  // the importance that stands out is.
+  it('a mail not read yet says so, right after its folder, and a mail read, or with no read state, says nothing of it', () => {
+    expect(lineOf({ isRead: false })).toContain(' · folder To_Follow · unread · flag open · ');
+    expect(lineOf({ isRead: false, isDraft: true })).toContain(' · not sent · unread · ');
+    expect(lineOf({ isRead: true })).not.toContain('unread');
+    expect(lineOf({ isRead: undefined })).not.toContain('unread');
+  });
+});
+
+// The ids a reader or an agent needs to act on one mail: the Graph id to call Graph with, the
+// Message-ID that stays when the mail moves, and the address Outlook opens it at.
+describe('the ids of each message', () => {
+  const link = 'https://outlook.office365.com/owa/?ItemID=AAMk%2Bm1&exvsurl=1&viewmodel=ReadMessageItem';
+  const sectionOf = (over: Partial<MailMessage>): string => renderThread({ subject: 'Contrat', parts: [{ message: message(over), body: 'Body.' }] }, 'Europe/Paris');
+
+  it('a mail gives its Graph id, its Message-ID and its Outlook link on one line between its marks and its body', () => {
+    const rendered = sectionOf({ id: 'AAMk-m1', internetMessageId: '<contrat@example.com>', webLink: link });
+
+    expect(rendered.split('\n\n').slice(2)).toEqual([
+      'from jane@example.com · to valerie@example.com',
+      `message_id \`AAMk-m1\` · internet_message_id \`<contrat@example.com>\` · web_link \`${link}\``,
+      'Body.',
+    ]);
+  });
+
+  it('an id the source left empty is not written', () => {
+    expect(sectionOf({ id: 'AAMk-m1', internetMessageId: '', webLink: link })).toContain(`\n\nmessage_id \`AAMk-m1\` · web_link \`${link}\`\n\n`);
+  });
+
+  // A post of a group inbox has no Message-ID, no Outlook link and no read state: its section is as
+  // it was before the mailbox gave its ids.
+  it('a post of a group inbox gets no line of ids and no read state', () => {
+    const post: MailMessage = { id: 'post-1', conversationId: 'g|t', subject: 'Kick-off', received: '2026-05-12T09:31:00Z', hasAttachments: false, to: [], isDeleted: false };
+
+    expect(
+      renderThread({ subject: 'Kick-off', parts: [{ message: post, body: 'Body.' }] }, 'Europe/Paris')
+        .split('\n\n')
+        .slice(2)
+    ).toEqual(['Body.']);
+  });
 });
 
 // Reached directly rather than through `renderThread`, whose body trimming hides every difference
