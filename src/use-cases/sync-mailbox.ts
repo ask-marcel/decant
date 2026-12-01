@@ -298,7 +298,7 @@ const conversationOf = (id: string, first: MailMessage, rest: ReadonlyArray<Mail
     last: (ordered[ordered.length - 1] ?? first).received,
     oldest: earliest.id,
     subject: earliest.subject,
-    marks: ordered.map((message) => ({ id: message.id, ...marksOf(message) })),
+    marks: ordered.map((message) => ({ id: message.id, ...marksOf(message), isRead: message.isRead, modified: message.modified })),
   };
 };
 

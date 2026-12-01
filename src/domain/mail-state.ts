@@ -1,7 +1,7 @@
 import { safeSegment } from './kb-path.ts';
 import type { MailFolder } from './mail-folder.ts';
 import type { MessageMarks, MessageRecord } from './message-record.ts';
-import { parseMessageRecords, sameMarks } from './message-record.ts';
+import { draftChanged, parseMessageRecords, readChanged, sameMarks } from './message-record.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
@@ -441,7 +441,8 @@ export const conversationsInThread = (state: MailboxState, threadId: string): Re
     .sort((left, right) => compareText(left.id, right.id));
 
 // A conversation needs writing again when it holds a message the last run never saw. A message
-// merely being reread, or its read flag flipping, changes nothing that lands on disk.
+// merely being reread changes nothing that lands on disk; a read state that flips does, and
+// `marksChanged` tells it.
 //
 // A conversation nobody has resolved yet always needs writing, and for a second reason as well as
 // the first: without a thread there is no document to have written it into.
@@ -454,20 +455,22 @@ export const needsRender = (state: MailboxState, conversationId: string, message
   return messageIds.some((id) => !seen.has(id));
 };
 
-// A message the sweep returned, by its id and how it is marked now.
-export type SweptMarks = MessageMarks & { readonly id: string };
+// A message the sweep returned, by its id and how it is marked now: its marks, its read state, and
+// when Graph last changed it.
+export type SweptMarks = MessageMarks & { readonly id: string; readonly isRead?: boolean; readonly modified?: string };
 
 // A conversation holding a message marked otherwise than when its thread was written: flagged, given
-// a category or an importance, or moved, which changes what the note says about it. A message read and
-// nothing more is marked as it was. A thread written before its messages were recorded has no marks
-// to compare, and only a new message writes it again, as `needsRender` decides.
+// a category or an importance, moved, read or unread, or a draft edited, which changes what the note
+// says about it. A thread written before its messages were recorded has no marks to compare, and only
+// a new message writes it again, as `needsRender` decides. A message recorded before its read state and
+// its change time were kept is compared on its marks only.
 export const marksChanged = (state: MailboxState, conversationId: string, swept: ReadonlyArray<SweptMarks>): boolean => {
   const belongs = state.conversations[conversationId];
   const known = belongs === undefined ? undefined : state.threads[belongs.threadId];
   const held = new Map((known?.messages ?? []).map((record) => [record.id, record]));
   return swept.some((message) => {
     const record = held.get(message.id);
-    return record !== undefined && !sameMarks(record, message);
+    return record !== undefined && (!sameMarks(record, message) || readChanged(record, message) || draftChanged(record, message));
   });
 };
 
