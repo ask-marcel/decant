@@ -1,4 +1,6 @@
 import type { CalendarEvent } from './calendar-event.ts';
+import { contentMark, parseMarks } from './item-change.ts';
+import type { Marks } from './item-change.ts';
 import { freePath, safeSegment } from './kb-path.ts';
 import { stringList } from './mail-state.ts';
 import type { Result } from './result.ts';
@@ -29,7 +31,18 @@ export type EventRecord = {
   // What the note says of its series, as it was written. Absent from an event of no series, and from
   // one written before notes linked their series.
   readonly series?: SeriesNote;
+  // What a change row compares. An event written before the rows has none, and its note has no ids.
+  readonly marks?: Marks;
 };
+
+// What a change row of an event compares: its times, whether it is cancelled, my answer, and the rest
+// of what its note shows.
+export const eventMarks = (event: CalendarEvent): Marks => ({
+  time: `${event.start} ${event.end} ${String(event.allDay)}`,
+  status: event.cancelled ? 'cancelled' : '',
+  response: event.response,
+  content: contentMark([event.subject, event.body, event.location, event.organizer, event.attendees, event.joinUrl, event.recurrence, event.categories, event.hasAttachments]),
+});
 
 // The master an exception belongs to and the note of the master it linked to, or the notes of the
 // exceptions a series master listed.
@@ -80,14 +93,18 @@ const seriesNoteOf = (raw: unknown): Pick<EventRecord, 'series'> => {
   };
 };
 
-const recordOf = (entry: Record<string, unknown>): EventRecord => ({
-  file: readString(entry, 'file') ?? '',
-  lastModified: readString(entry, 'lastModified') ?? '',
-  subject: readString(entry, 'subject') ?? '',
-  outputs: stringList(entry['outputs']),
-  ...(entry['owed'] === true ? { owed: true } : {}),
-  ...seriesNoteOf(entry['series']),
-});
+const recordOf = (entry: Record<string, unknown>): EventRecord => {
+  const marks = parseMarks(entry['marks']);
+  return {
+    file: readString(entry, 'file') ?? '',
+    lastModified: readString(entry, 'lastModified') ?? '',
+    subject: readString(entry, 'subject') ?? '',
+    outputs: stringList(entry['outputs']),
+    ...(entry['owed'] === true ? { owed: true } : {}),
+    ...seriesNoteOf(entry['series']),
+    ...(marks === undefined ? {} : { marks }),
+  };
+};
 
 const eventsOf = (raw: unknown): Readonly<Record<string, EventRecord>> => {
   if (!isRecord(raw)) return {};
