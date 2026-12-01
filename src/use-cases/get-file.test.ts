@@ -80,7 +80,36 @@ describe('getting one file by its address', () => {
   it('an address Graph cannot resolve fails naming the step and what Graph said', async () => {
     const { got } = await get({ links: {} });
 
-    expect(got).toEqual({ ok: false, error: { step: 'resolveAddress', cause: 'permanent', message: `no file at ${LINK}` } });
+    expect(got).toEqual({
+      ok: false,
+      error: {
+        step: 'resolveAddress',
+        cause: 'permanent',
+        message: `no file is at this address, or you cannot open it: check the address, or ask its owner for access (Graph: no file at ${LINK})`,
+      },
+    });
+  });
+
+  // Graph says the same thing for a file that is not there and for one the user may not open, and it
+  // says it in its own words. The words stay, after a sentence a user can act on.
+  it('an address that leads to no file, or to a file the user cannot open, says so and keeps what Graph said', async () => {
+    const graph = 'sharesAccessDenied: The system cannot find the file specified. (Exception from HRESULT: 0x80070002)';
+    const { got } = await get({ failWith: { kind: 'permanent', status: 403, message: graph } });
+
+    expect(got).toEqual({
+      ok: false,
+      error: {
+        step: 'resolveAddress',
+        cause: 'permanent',
+        message: `no file is at this address, or you cannot open it: check the address, or ask its owner for access (Graph: ${graph})`,
+      },
+    });
+  });
+
+  it('an address that fails for a moment keeps what Graph said, since a new try can work', async () => {
+    const { got } = await get({ failWith: { kind: 'transient', message: 'Graph is busy' } });
+
+    expect(got).toEqual({ ok: false, error: { step: 'resolveAddress', cause: 'transient', message: 'Graph is busy' } });
   });
 
   it('a file that cannot be read once found fails naming the step', async () => {

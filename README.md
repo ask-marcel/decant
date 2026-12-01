@@ -147,7 +147,10 @@ decant get AAMkAGI2TG93AAA=
 
 decant prints the path of the markdown file on the standard output, and nothing else there. Thus a
 script or an agent can read the file immediately. The exit code is 0 for success. If decant cannot
-get the item, it prints the cause and the exit code is 1.
+get the item, it prints the cause and the exit code is 1. If no file is at the address, or if you
+cannot open the file, the cause is `no file is at this address, or you cannot open it`. Microsoft 365
+gives the same answer for the two conditions. The cause ends with the words of Microsoft 365, for
+example `(Graph: sharesAccessDenied: …)`. Give these words when you report a problem.
 
 The item goes in `kb/Picked/`, with the same files as a sync writes:
 
