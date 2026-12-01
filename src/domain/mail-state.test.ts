@@ -128,6 +128,14 @@ describe('remembering where a mailbox sync got to', () => {
     expect(parsed.ok && parsed.value.attachments).toEqual({});
   });
 
+  // An older version kept the words OCR read in a stored picture. The file loads, and the words stay out.
+  it('a state file whose stored picture holds the words an older version read still loads, without the words', () => {
+    const picture = { name: 'logo-3d8c205c.png', paths: ['_inline/logo-3d8c205c.png'], primary: '_inline/logo-3d8c205c.png', media: [] };
+    const parsed = parseMailboxState({ version: 2, source: { kind: 'mailbox' }, attachments: { ba7816bf8f01: { ...picture, text: 'Nina Alder' } } });
+
+    expect(parsed.ok && parsed.value.attachments).toStrictEqual({ ba7816bf8f01: picture });
+  });
+
   it('an attachment stored once is recorded by its content address, under the name it was stored as', () => {
     const record = { name: 'Scan.pdf', paths: ['_attachments/Scan.pdf', '_attachments/Scan.pdf.md'], primary: '_attachments/Scan.pdf.md', media: [] };
     const state = withAttachment(emptyMailboxState(), 'ba7816bf8f01', record);
@@ -139,12 +147,11 @@ describe('remembering where a mailbox sync got to', () => {
   // thread that began first. Named by the thread written last, the index changed with the order the
   // threads happened to render in.
   it('a file sent in two threads is named by the thread that began first, whichever thread was written last', () => {
-    const copy = (folder: string, text?: string): AttachmentRecord => ({
+    const copy = (folder: string): AttachmentRecord => ({
       name: 'Scan.pdf',
       paths: [`${folder}/_attachments/Scan.pdf`],
       primary: `${folder}/_attachments/Scan.pdf.md`,
       media: [],
-      text,
     });
     const first = copy('threads/2026-05-12-a1b2c3d4e5-scan');
     const later = copy('threads/2026-06-01-f6a7b8c9d0-scan');
@@ -152,7 +159,6 @@ describe('remembering where a mailbox sync got to', () => {
 
     expect(withAttachment(withAttachment(emptyMailboxState(), hash, first), hash, later).attachments[hash]).toEqual(first);
     expect(withAttachment(withAttachment(emptyMailboxState(), hash, later), hash, first).attachments[hash]).toEqual(first);
-    expect(withAttachment(withAttachment(emptyMailboxState(), hash, first), hash, copy('threads/2026-05-12-a1b2c3d4e5-scan', 'read')).attachments[hash]?.text).toBe('read');
   });
 
   it('a folder swept for the first time is recorded even before it has a cursor', () => {

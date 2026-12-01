@@ -62,11 +62,9 @@ export type MessageFile = {
   readonly asName: string;
   readonly paths: ReadonlyArray<string>;
   readonly primary?: string;
-  // Set only for a picture the message showed inside itself: the file to display, and the words
-  // read off it. Both travel with the message rather than with the thread, because a body is the
-  // one place either is named.
+  // Set only for a picture the message showed inside itself: the file to display. It travels with
+  // the message rather than with the thread, because a body is the one place it is named.
   readonly picture?: string;
-  readonly text?: string;
   readonly note?: string;
   // A file the thread held that this write could not read: its card and its files stay as they were.
   readonly kept?: boolean;
@@ -99,7 +97,6 @@ type Placed = {
   readonly paths: ReadonlyArray<string>;
   readonly primary?: string;
   readonly picture?: string;
-  readonly text?: string;
   readonly media?: Media;
   readonly skipped?: ReportEntry;
   readonly failed?: ReportEntry;
@@ -145,11 +142,10 @@ const isInlinePicture = (attachment: MailAttachment): boolean => attachment.isIn
 
 const INLINE_FOLDER = '_inline';
 
-// A record written before pictures carried their reading has nothing to put in a body, so it is
-// treated as though the picture had never been stored: converting it again is cheap and self-
-// healing, where showing it wordlessly would be a silent loss no run ever repaired. So is a record of
-// a picture whose reading failed. A picture with no words carries an empty reading, and is stored.
-const withText = (record: AttachmentRecord | undefined): AttachmentRecord | undefined => (record?.text === undefined ? undefined : record);
+// A picture counts as stored when its record is in the shared folder. The same bytes kept as a file of
+// a thread hold a name that is free only in that thread's folder, so the picture is stored again.
+const storedPicture = (place: FilePlace, record: AttachmentRecord | undefined): AttachmentRecord | undefined =>
+  record?.primary.startsWith(`${place.mailboxRoot}/${INLINE_FOLDER}/`) === true ? record : undefined;
 
 // The first name for a file that no file of this thread holds and no file before it in this write took.
 const freeNameIn = (place: FilePlace, filename: string, taken: ReadonlyArray<string>): string => freeName(`${place.here}/${ATTACHMENTS_FOLDER}`, filename, taken, place.pathBudget);
@@ -211,15 +207,13 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
   // A picture is shared by the whole mailbox, an attachment by its thread alone. A signature logo
   // rides on every message its sender ever wrote, so storing one per thread would write the same
   // hundred kilobytes into every folder; a spreadsheet belongs to the conversation it was sent in.
-  // A record from an older run holding no text is treated as unseen, since the picture would
-  // otherwise be shown in this thread with nothing under it.
-  const seen = inline ? withText(placing.shared[hash]) : placing.store[hash];
+  const seen = inline ? storedPicture(place, placing.shared[hash]) : placing.store[hash];
   // A file the thread holds already keeps the name it was written under and takes no second one, so a
   // file joining it is numbered as though both had come in one write. A picture keeps its place in the
   // names however it is stored, so what follows it is numbered the same whether or not it was.
   if (seen !== undefined) {
     if (inline) reserve(placing, nameOf(place, placing, typed));
-    return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, text: seen.text, media: seen.media, hash };
+    return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, media: seen.media, hash };
   }
   // A content new to the thread is named by what it is. A name the thread gave it before stays.
   const named = withName(typed, address.value.name);
@@ -236,7 +230,7 @@ const convertPicture = async (deps: FileDeps, place: FilePlace, placing: Placing
   const done = pending === undefined ? undefined : await pending;
   if (done !== undefined) {
     placing.shared[fresh.hash] = done;
-    return { asName: done.name, paths: done.paths, primary: done.primary, picture: done.primary, text: done.text, media: done.media, hash: fresh.hash };
+    return { asName: done.name, paths: done.paths, primary: done.primary, picture: done.primary, media: done.media, hash: fresh.hash };
   }
   const converting = convertFresh(deps, place, placing.shared, fresh);
   // A conversion that throws is a bug, which reaches the caller of this thread; the threads waiting on
@@ -278,11 +272,6 @@ type Fresh = {
   readonly rendered: string | undefined;
 };
 
-// The name a picture holds in the shared folder, when the store keeps it there. The same bytes kept
-// as a file of a thread hold a name that is free only in that thread's folder.
-const sharedNameOf = (place: FilePlace, record: AttachmentRecord | undefined): string | undefined =>
-  record?.primary.startsWith(`${place.mailboxRoot}/${INLINE_FOLDER}/`) === true ? record.name : undefined;
-
 // Converted once, then recorded in the store it belongs to: the mailbox's for a picture, the
 // thread's for anything else.
 const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<string, AttachmentRecord>, fresh: Fresh): Promise<Placed> => {
@@ -290,14 +279,12 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
   const folder = inline ? `${place.mailboxRoot}/${INLINE_FOLDER}` : `${place.here}/${ATTACHMENTS_FOLDER}`;
   // A shared folder needs names that cannot collide across every thread that writes into it, which
   // is what the content address gives. Inside one thread only a same-name-different-content pair
-  // needs separating, and a number says that more plainly than ten hex. A picture stored with no
-  // reading is read again under the name it was stored under, so the store keeps one copy of it
-  // whatever name it comes by.
-  const storedAs = inline ? (sharedNameOf(place, into[hash]) ?? disambiguateSegment(attachment.name, hash)) : asName;
+  // needs separating, and a number says that more plainly than ten hex.
+  const storedAs = inline ? disambiguateSegment(attachment.name, hash) : asName;
   const outcome = await deps.convertAttachment({ messageId, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline });
   if (outcome.kind === 'skipped') return { asName, paths: [], skipped: { path: sentAs, reason: skipReason(outcome.reason, place.maxBytes, attachment.name) } };
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
-  into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, text: outcome.text };
+  into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media };
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   const leftOut = outcome.leftOut === undefined ? {} : { leftOut: cutArchiveEntry(sentAs, outcome.leftOut) };
   return {
@@ -305,7 +292,6 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
     paths: outcome.outputs,
     primary: outcome.primary,
     picture: inline ? outcome.primary : undefined,
-    text: outcome.text,
     media: outcome.media,
     hash,
     ...leftOut,
@@ -323,7 +309,6 @@ const messageFileOf = (attachment: MailAttachment, placed: Placed): MessageFile 
   paths: placed.paths,
   primary: placed.primary,
   picture: placed.picture,
-  text: placed.text,
   note: placed.skipped?.reason ?? placed.failed?.reason ?? placed.note,
   kept: placed.kept,
   hash: placed.hash,

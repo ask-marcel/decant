@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { contentHash } from '../domain/content-hash.ts';
 import type { AttachmentRecord } from '../domain/mail-state.ts';
-import { threadOf } from '../domain/mail-state.ts';
+import { attachmentOf, threadOf } from '../domain/mail-state.ts';
 import {
   ATTACHMENTS_STORE,
   CONV,
@@ -21,7 +21,6 @@ import type { RenderThreadOutcome } from './render-thread.ts';
 
 // The words the vault uses to say a block was read off a picture rather than typed by a person.
 // Pinned here because saying it in words is the point: a `>` block alone reads as quoted mail.
-const NOTE = '_Text below was read out of the picture by OCR, so it can be wrong. Open the image above to check._';
 
 describe('writing one conversation as one file', () => {
   it('the whole thread lands in a single file, filed under the day it began', async () => {
@@ -335,20 +334,30 @@ describe('writing one conversation as one file', () => {
   });
 
   const SIGNATURE = `${INLINE_STORE}/logo-3d8c205c.png`;
-  const storedPicture = (text?: string): Record<string, AttachmentRecord> => ({
-    [contentHash(bytesOf('sig'))]: { name: 'logo-3d8c205c.png', paths: [SIGNATURE], primary: SIGNATURE, media: [], text },
+  const storedPicture = (): Record<string, AttachmentRecord> => ({
+    [contentHash(bytesOf('sig'))]: { name: 'logo-3d8c205c.png', paths: [SIGNATURE], primary: SIGNATURE, media: [] },
   });
   const pasted = [{ id: 'sig', name: 'logo.png', contentType: 'image/png', size: 64 * 1024, isInline: true, contentId: 'logo.png@01DC1234' }];
   const showing = { conversations: { [CONV]: [message({ hasAttachments: false })] }, bodies: { m1: '\\[inline image: logo.png\\]' }, attachments: { m1: pasted } };
 
   // The reason the store is shared at all: one signature logo rides on every message its sender
   // ever wrote, so a mailbox of two hundred threads would otherwise hold two hundred copies of it.
-  // The words come back with it, since no document holds them any more.
-  it('a picture an earlier thread already stored is not fetched again, and still shows its words', async () => {
-    const { files } = await run({ reader: showing, attachments: storedPicture('Nina Alder') });
+  it('a picture an earlier thread already stored is not fetched again, and is shown with nothing under it', async () => {
+    const { files } = await run({ reader: showing, attachments: storedPicture() });
 
     expect(files.binary.size).toBe(0);
-    expect(files.written.get(THREAD_FILE)).toContain(`![logo.png](../../_inline/logo-3d8c205c.png)\n\n${NOTE}\n\n> Nina Alder`);
+    expect(files.written.get(THREAD_FILE)).toContain('![logo.png](../../_inline/logo-3d8c205c.png)');
+    expect(files.written.get(THREAD_FILE)).not.toContain('\n> ');
+  });
+
+  // An older version kept the words OCR read in the record of a stored picture. The picture counts as
+  // stored, so nothing is fetched again, and the words are not shown.
+  it('a picture an older version stored with the words it read is not fetched again, and its words are not shown', async () => {
+    const old = attachmentOf({ name: 'logo-3d8c205c.png', paths: [SIGNATURE], primary: SIGNATURE, media: [], text: 'Nina Alder' });
+    const { files } = await run({ reader: showing, attachments: { [contentHash(bytesOf('sig'))]: old } });
+
+    expect(files.binary.size).toBe(0);
+    expect(files.written.get(THREAD_FILE)).not.toContain('Nina Alder');
   });
 
   // A picture read with no words, too small to be read, or met while OCR is off is as stored as one
@@ -362,7 +371,6 @@ describe('writing one conversation as one file', () => {
     const first = await run({ reader: showing });
     const again = await run({ reader: showingRenamed, attachments: storeOf(first.outcome) });
 
-    expect(Object.values(storeOf(first.outcome)).map((record) => record.text)).toStrictEqual(['']);
     expect(again.files.binary.size).toBe(0);
     expect(again.files.written.get(THREAD_FILE)).toContain('![image001.png](../../_inline/logo-3d8c205c.png)');
   });
