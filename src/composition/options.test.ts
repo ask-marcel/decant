@@ -34,8 +34,6 @@ describe('reading what the operator asked for', () => {
         driveIds: [],
         dryRun: false,
         maxSizeMb: 50,
-        ocr: false,
-        ocrLang: 'latin',
         concurrency: 4,
         assumeYes: false,
         mailbox: false,
@@ -216,22 +214,10 @@ describe('reading what the operator asked for', () => {
     expect(parse('--drive-id b!one --drive-id b!two')).toMatchObject({ value: { driveIds: ['b!one', 'b!two'] } });
   });
 
-  it('a dry run, a size cap, a language and the saved choices can be set together', () => {
-    expect(parse('update --dry-run --max-size-mb 200 --ocr-lang latin --yes')).toMatchObject({
-      value: { command: 'update', dryRun: true, maxSizeMb: 200, ocrLang: 'latin', assumeYes: true },
+  it('a dry run, a size cap and the saved choices can be set together', () => {
+    expect(parse('update --dry-run --max-size-mb 200 --yes')).toMatchObject({
+      value: { command: 'update', dryRun: true, maxSizeMb: 200, assumeYes: true },
     });
-  });
-
-  it('a language RapidOCR does not have is refused here, rather than failing once per image', () => {
-    const refused = parse('--ocr-lang fr');
-
-    expect(refused.ok).toBe(false);
-    expect(refused.ok === false && refused.error.message).toContain('fr');
-    expect(refused.ok === false && refused.error.message).toContain('latin');
-  });
-
-  it('letting the image choose is itself a language the operator can name', () => {
-    expect(parse('--ocr-lang auto')).toMatchObject({ value: { ocrLang: 'auto' } });
   });
 
   it('the zone a mailbox counts its days in can be named for the run', () => {
@@ -248,16 +234,12 @@ describe('reading what the operator asked for', () => {
     expect(refused.ok === false && refused.error.message).toContain('Asia/Shanghai');
   });
 
-  it('reading images is asked for with --ocr, in the Latin model unless a language is named', () => {
-    expect(parse('--ocr')).toMatchObject({ value: { ocr: true, ocrLang: 'latin' } });
-  });
-
-  it('naming a language asks for the reading too', () => {
-    expect(parse('--ocr-lang ch')).toMatchObject({ value: { ocr: true, ocrLang: 'ch' } });
-  });
-
-  it('reading images can be turned off for a run', () => {
-    expect(parse('--no-ocr')).toMatchObject({ value: { ocr: false } });
+  // decant reads no picture. A script that still gives one of these options is stopped, so its owner
+  // sees the change.
+  it('the options that read the text of pictures are unknown options now', () => {
+    expect(parse('--ocr')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'unknown option: --ocr' } });
+    expect(parse('--no-ocr')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'unknown option: --no-ocr' } });
+    expect(parse('--ocr-lang latin')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'unknown option: --ocr-lang' } });
   });
 
   it('an option nobody recognises is refused with its name', () => {
@@ -356,9 +338,9 @@ describe('asking for one thing', () => {
   });
 
   it('get takes the flags of the conversion, and help', () => {
-    expect(parse('get AAMkAGI= --out export --max-size-mb 5 --convert-timeout 30 --ocr-lang latin --no-ocr')).toMatchObject({
+    expect(parse('get AAMkAGI= --out export --max-size-mb 5 --convert-timeout 30')).toMatchObject({
       ok: true,
-      value: { command: 'get', out: 'export', maxSizeMb: 5, convertTimeoutSeconds: 30, ocrLang: 'latin', ocr: false },
+      value: { command: 'get', out: 'export', maxSizeMb: 5, convertTimeoutSeconds: 30 },
     });
     expect(parse('get AAMkAGI= --help')).toMatchObject({ ok: true, value: { help: true } });
   });
