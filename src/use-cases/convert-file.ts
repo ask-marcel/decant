@@ -99,6 +99,8 @@ const stampFor = (input: ConvertFileInput, clock: Clock): DocumentStamp => ({
   site: input.site,
   library: input.library,
   path: input.item.path,
+  itemId: input.item.id,
+  driveId: input.driveId,
   lastModified: input.item.lastModified,
   modifiedBy: input.item.modifiedBy,
   syncedAt: clock.nowIso(),

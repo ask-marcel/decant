@@ -7,6 +7,9 @@ export type DocumentStamp = {
   readonly site: string;
   readonly library: string;
   readonly path: string;
+  // The Graph ids of a file of a library, which stay the same when the file moves in its library.
+  readonly itemId?: string;
+  readonly driveId?: string;
   readonly lastModified: string;
   readonly syncedAt: string;
   readonly modifiedBy?: string;
@@ -34,6 +37,8 @@ export const stampOf = (stamp: DocumentStamp): string =>
     ['site', stamp.site],
     ['library', stamp.library],
     ['path', stamp.path],
+    ['item_id', stamp.itemId],
+    ['drive_id', stamp.driveId],
     ['last_modified', stamp.lastModified],
     ['modified_by', stamp.modifiedBy],
     ['synced_at', stamp.syncedAt],
