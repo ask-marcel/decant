@@ -236,7 +236,14 @@ const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
 const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('chats.started', {});
   const follow = { ...(input.chats === true ? { all: true } : {}), ...(input.chat === undefined ? {} : { chat: input.chat }) };
-  const summary = await deps.syncChats({ concurrency: input.concurrency, dryRun: input.dryRun, maxBytes: input.maxBytes, since: dayOf(input.since), ...follow });
+  const summary = await deps.syncChats({
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    maxBytes: input.maxBytes,
+    since: dayOf(input.since),
+    ...follow,
+    recordChanges: input.recordChanges,
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(CHATS_SOURCE.name, summary.value.summary, input.dryRun));
   return summary;
 };

@@ -94,6 +94,8 @@ const after = async (messages: ReadonlyArray<ChatMessage>, lastMessageAt: string
   return changesOf({ messages, lastMessageAt, onto: first.files, ...over });
 };
 
+const daysIn = (state: string | undefined): Readonly<Record<string, unknown>> => (JSON.parse(state ?? '{}') as Partial<ChatsState>).chats?.[CHAT_ID]?.days ?? {};
+
 describe('the rows the chats give for the change file', () => {
   it('a first day of a chat is added, keyed by the chat and the day, with each of its messages new, by another person', async () => {
     const { changes } = await changesOf({ messages: FIRST });
@@ -218,5 +220,25 @@ describe('the rows the chats give for the change file', () => {
 
   it('a dry run gives no row', async () => {
     expect((await changesOf({ messages: FIRST, dryRun: true })).changes).toStrictEqual([]);
+  });
+});
+
+describe('the rows of the chats on disk before their state', () => {
+  it('the row of a new day is recorded while the state file does not yet hold the day', async () => {
+    const { stateAtRecord, files } = await changesOf({ messages: FIRST });
+    expect(stateAtRecord).toHaveLength(1);
+    expect(daysIn(stateAtRecord[0])['2026-11-13']).toBeUndefined();
+    expect(daysIn(files.written.get(STATE_PATH))['2026-11-13']).toBeDefined();
+  });
+
+  it('a row that cannot be written stops the chats before the next chat is read', async () => {
+    const { calls } = await changesOf({ messages: FIRST, refuseRows: true, withOther: true });
+    expect(calls.filter((call) => call.startsWith('messages:'))).toEqual([`messages:${CHAT_ID}`]);
+  });
+
+  it('a row that cannot be written stops the chats before the day is saved', async () => {
+    const { result, files } = await changesOf({ messages: FIRST, refuseRows: true });
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(daysIn(files.written.get(STATE_PATH))['2026-11-13']).toBeUndefined();
   });
 });
