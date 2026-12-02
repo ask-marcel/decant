@@ -385,6 +385,7 @@ kb/
   Mailbox/                          your own Outlook mailbox
   Calendar/
     .sync-state.json                every event filed
+    _agenda.jsonl                   each occurrence from 7 days back to 14 days forward
     2026-09-12/                     the day each event starts
       Offsite planning.md           the event: when, where, who, how to join, what it is about
       Offsite planning.attachments/ what the invitation carried, as markdown
@@ -1008,6 +1009,24 @@ shows the subject, the time, the location, the organizer and the attendees.
 The first run walks the whole calendar and writes the events starting on or after the kept day, and
 every recurring series whatever day it began (see How far back). The cursor moves only once every
 event the delta reported has landed.
+
+#### The agenda
+
+At each calendar run, decant writes `Calendar/_agenda.jsonl` again. The file has one JSON line for
+each occurrence from 7 days before the start of the run to 14 days after it. Each occurrence of a
+series has a line of its own. The lines are in the order of their start.
+
+```json
+{"event_id":"AAMkAGI...","series_id":"AAMkAGI...","start":"2026-09-14T09:00:00Z","end":"2026-09-14T10:00:00Z","subject":"Weekly sync","my_response":"accepted","cancelled":false,"note":"Calendar/2026-09-07/Weekly sync.md"}
+```
+
+- `event_id` is the Graph id of the occurrence. `series_id` is the Graph id of the series master,
+  or `null` for an event of no series.
+- `start` and `end` are UTC.
+- `note` is the note of the event, or of its series for an occurrence, relative to `kb/`. It is
+  `null` when `kb/` has no note for it, for example an event before the date from How far back.
+- If decant cannot read the occurrences, it keeps the earlier file, and the `_sync-report.md` of the
+  calendar names `_agenda.jsonl` as failed. A dry run writes no agenda.
 
 If decant cannot convert or write an attachment that is not a picture, the report shows the
 attachment as failed. While the event keeps its day and its subject, decant keeps the last file of

@@ -1,6 +1,7 @@
 import { relative as pathBetween } from 'node:path/posix';
 import { renderEventAttachment, renderEventDocument } from '../domain/calendar-document.ts';
 import type { EventAttachmentLink, RenderEventInput } from '../domain/calendar-document.ts';
+import { AGENDA_FILE, agendaEntries, agendaRange, agendaText } from '../domain/agenda.ts';
 import type { CalendarEvent, EventChange } from '../domain/calendar-event.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
@@ -520,6 +521,23 @@ const relinked = async (deps: SyncCalendarDeps, input: SyncCalendarInput, before
 const cursorAfter = (done: Progressing, deltaLink: string | undefined, since: string | undefined): CalendarState =>
   done.summary.failed > 0 ? done.state : withCursor({ ...done.state, since }, deltaLink);
 
+// The agenda is not the state: an agenda that cannot be read or written is a failure in the report,
+// and the events of the run stay saved.
+const agendaFailed = (deps: SyncCalendarDeps, event: string, error: { readonly kind: string; readonly message: string }): ReadonlyArray<ReportEntry> => {
+  deps.logger.warn(event, { cause: error.kind });
+  return [{ path: AGENDA_FILE, reason: error.message }];
+};
+
+const writeAgenda = async (deps: SyncCalendarDeps, done: Progressing): Promise<Result<ReadonlyArray<ReportEntry>, StepError>> => {
+  const range = agendaRange(deps.clock.nowIso());
+  const read = await deps.reader.occurrences(range.start, range.end);
+  if (!read.ok) return ok(agendaFailed(deps, 'agenda.unread', read.error));
+  const path = `${calendarRoot(deps.kbRoot)}/${AGENDA_FILE}`;
+  const current = agendaEntries(read.value, done.state, deps.kbRoot);
+  const written = await deps.files.writeText(path, agendaText(current));
+  return ok(written.ok ? [] : agendaFailed(deps, 'agenda.failed', written.error));
+};
+
 const finish = async (
   deps: SyncCalendarDeps,
   input: SyncCalendarInput,
@@ -529,9 +547,15 @@ const finish = async (
 ): Promise<Result<SourceRun, StepError>> => {
   const saved = await save(deps, input, { ...done, state: cursorAfter(done, deltaLink, input.since) });
   if (!saved.ok) return saved;
-  const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
-  await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, done.summary, notes);
-  return ok({ id: CALENDAR_ID, source: CALENDAR_NAME, summary: done.summary, notes });
+  const agenda = await writeAgenda(deps, done);
+  if (!agenda.ok) return agenda;
+  const summary = { ...done.summary, failed: done.summary.failed + agenda.value.length };
+  const notes = withGaveUp(
+    { ...done.notes, failed: [...done.notes.failed, ...agenda.value], givenUp: givenUpNotes(done.state.retry) },
+    gaveUpNotes(before.retry, done.state.retry)
+  );
+  await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
+  return ok({ id: CALENDAR_ID, source: CALENDAR_NAME, summary, notes });
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back

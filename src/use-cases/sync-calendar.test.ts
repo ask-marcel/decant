@@ -147,7 +147,7 @@ describe('syncing the calendar', () => {
     const done = await run({ reader: { changes: [{ id: 'b', removed: false }] }, files: { texts: { [STATE_PATH]: serializeCalendarState(state) } } });
 
     expect(done.summary.converted).toBe(0);
-    expect(done.files.writeLog).toEqual([STATE_PATH]);
+    expect(done.files.writeLog).toEqual([STATE_PATH, `${ROOT}/_agenda.jsonl`]);
   });
 
   it('an event moved to another day is written under the new day, and the copy under the old day and what it carried go to the archive', async () => {
