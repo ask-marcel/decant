@@ -1,0 +1,89 @@
+import { parseKeptPrune, windowRefusal, withKeptPrune } from '../domain/prune-settings.ts';
+import { parseKeepList } from '../domain/prune-rule.ts';
+import type { Files } from '../use-cases/ports/files.ts';
+import type { PruneRequest } from '../use-cases/run-prune.ts';
+import { SETTINGS_FILE } from './kept-zone.ts';
+import type { KeptPrune } from '../domain/prune-settings.ts';
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import { parseSettings } from '../domain/sync-window.ts';
+import type { Options } from './options.ts';
+
+// What a run does about prune: the prune of this run, if any, and the settings file to write, when the
+// run keeps or removes a number.
+export type PrunePlan = { readonly prune?: KeptPrune; readonly settings?: string };
+
+const keptSinceDays = (text: string | undefined): number | undefined => {
+  const reach = text === undefined ? undefined : parseSettings(text);
+  return reach?.ok === true && typeof reach.value !== 'string' ? reach.value.days : undefined;
+};
+
+// The number a prune command runs with: the one it gives, else the one an update kept.
+const forPrune = (options: Options, kept: KeptPrune | undefined): Result<KeptPrune, string> => {
+  const days = options.olderThan ?? kept?.days;
+  if (days === undefined) return err('prune needs --older-than <days>, or a number that update --prune-older-than kept');
+  return ok({ days, skip: options.pruneSkip ?? kept?.skip ?? [], keepFolders: options.pruneKeepFolders ?? kept?.keepFolders ?? [] });
+};
+
+// The number a sync prunes with after its run, and the settings it keeps: a number given is kept with
+// what it leaves out and keeps, off removes it, and none given uses the kept one. A dry run keeps nothing.
+const forSync = (options: Options, kept: KeptPrune | undefined, text: string | undefined): PrunePlan => {
+  const given = options.pruneOlderThan;
+  if (given === 'off') return options.dryRun ? {} : { settings: withKeptPrune(text, 'off') };
+  if (given === undefined) return kept === undefined ? {} : { prune: kept };
+  const prune = { days: given, skip: options.pruneSkip ?? [], keepFolders: options.pruneKeepFolders ?? [] };
+  return options.dryRun ? { prune } : { prune, settings: withKeptPrune(text, prune) };
+};
+
+const namedPrune = (options: Options): { readonly days: number | 'off'; readonly option: string } | undefined => {
+  if (options.olderThan !== undefined) return { days: options.olderThan, option: '--older-than' };
+  return options.pruneOlderThan === undefined ? undefined : { days: options.pruneOlderThan, option: '--prune-older-than' };
+};
+
+// Refused before anything is read or written: a window wider than the prune number, a day given by hand
+// before the prune limit, and a prune command with no number at all.
+export const prunePlanOf = (options: Options, text: string | undefined, today: string, settingsFile: string): Result<PrunePlan, string> => {
+  const kept = parseKeptPrune(text);
+  if (options.command === 'get') return ok({});
+  const named = namedPrune(options);
+  const refusal = windowRefusal({
+    settingsFile,
+    today,
+    ...(options.since === undefined ? {} : { namedSince: options.since }),
+    ...(options.sinceDays === undefined ? {} : { namedSinceDays: options.sinceDays }),
+    ...(keptSinceDays(text) === undefined ? {} : { keptSinceDays: keptSinceDays(text) }),
+    ...(named === undefined ? {} : { namedPrune: named }),
+    ...(kept === undefined ? {} : { keptPrune: kept.days }),
+  });
+  if (refusal !== undefined) return err(refusal);
+  if (options.command !== 'prune') return ok(forSync(options, kept, text));
+  const prune = forPrune(options, kept);
+  return prune.ok ? ok({ prune: prune.value }) : prune;
+};
+
+// The prune of a run, ready to hand to the run: the plan with the keep list read, and where the settings
+// go when the run keeps or removes a number.
+export type PreparedPrune = { readonly request?: PruneRequest; readonly settings?: { readonly path: string; readonly text: string } };
+
+const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefined): Promise<Result<ReadonlySet<string>, string>> => {
+  if (file === undefined) return ok(new Set());
+  const text = await files.readText(file);
+  if (!text.ok) return err(`--prune-keep-list: decant cannot read ${file}: ${text.error.message}`);
+  const list = parseKeepList(text.value);
+  return list.ok ? list : err(`--prune-keep-list: line ${list.error.line} of ${file} is not "<source_kind> <source> <key>"`);
+};
+
+// Read and checked before the lock and before any Graph call, so a refusal costs nothing.
+export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
+  const path = `${kbRoot}/${SETTINGS_FILE}`;
+  const text = await files.readText(path);
+  const planned = prunePlanOf(options, text.ok ? text.value : undefined, today, path);
+  if (!planned.ok) return planned;
+  const keepList = await keepListOf(files, options.pruneKeepList);
+  if (!keepList.ok) return keepList;
+  const { prune, settings } = planned.value;
+  return ok({
+    ...(prune === undefined ? {} : { request: { ...prune, dryRun: options.dryRun, keepList: keepList.value } }),
+    ...(settings === undefined ? {} : { settings: { path, text: settings } }),
+  });
+};
