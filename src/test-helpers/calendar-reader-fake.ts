@@ -1,4 +1,4 @@
-import type { CalendarEvent, EventChange } from '../domain/calendar-event.ts';
+import type { CalendarEvent, EventChange, Occurrence } from '../domain/calendar-event.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment } from '../use-cases/ports/calendar-reader.ts';
 
@@ -22,6 +22,9 @@ export type CalendarReaderSeed = {
   readonly failAttachments?: ReadonlyArray<string>;
   // Events whose attachment listing itself cannot be read.
   readonly failListing?: ReadonlyArray<string>;
+  // What the calendar view answers for any range, and a refusal of that read.
+  readonly occurrences?: ReadonlyArray<Occurrence>;
+  readonly failOccurrences?: CalendarReaderError;
 };
 
 export type CalendarReaderFake = CalendarReader & { readonly calls: Array<string> };
@@ -53,6 +56,10 @@ export const createCalendarReaderFake = (seed: CalendarReaderSeed = {}): Calenda
       calls.push(`attachmentMarkdown:${attachmentId}`);
       if ((seed.failAttachments ?? []).includes(attachmentId)) return err({ kind: 'unrenderable', message: `cannot convert ${attachmentId}` });
       return ok(seed.markdown?.[attachmentId] ?? `text of ${attachmentId}`);
+    },
+    occurrences: async (start, end) => {
+      calls.push(`occurrences:${start}/${end}`);
+      return seed.failOccurrences === undefined ? ok(seed.occurrences ?? []) : err(seed.failOccurrences);
     },
   };
 };

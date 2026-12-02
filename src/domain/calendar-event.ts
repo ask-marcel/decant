@@ -30,6 +30,20 @@ export type CalendarEvent = {
   readonly seriesMasterId?: string;
 };
 
+// One occurrence of the calendar in a range, as the calendar view answers for it: a single event, an
+// occurrence of a series or an exception. An occurrence of a series has an id of its own and the id of
+// its master. Absent `seriesMasterId`, the occurrence is an event of no series.
+export type Occurrence = {
+  readonly id: string;
+  readonly seriesMasterId?: string;
+  readonly start: string;
+  readonly end: string;
+  readonly subject: string;
+  readonly response: string;
+  readonly cancelled: boolean;
+  readonly lastModified: string;
+};
+
 // What the delta says about one event: that it changed, or that it is gone. Nothing else, since
 // the delta answers `id, type, start, end` and the event itself is fetched afterwards.
 export type EventChange = { readonly id: string; readonly removed: boolean };
@@ -163,6 +177,21 @@ export const parseCalendarEvent = (raw: unknown): CalendarEvent | undefined => {
     lastModified: textOf(raw, 'lastModifiedDateTime'),
     body: textOf(raw['body'], 'content'),
     ...seriesOf(raw),
+  };
+};
+
+export const parseOccurrence = (raw: unknown): Occurrence | undefined => {
+  const id = readString(raw, 'id');
+  if (!isRecord(raw) || id === undefined) return undefined;
+  return {
+    id,
+    ...seriesOf(raw),
+    start: instantOf(raw['start']),
+    end: instantOf(raw['end']),
+    subject: textOf(raw, 'subject'),
+    response: textOf(raw['responseStatus'], 'response'),
+    cancelled: raw['isCancelled'] === true,
+    lastModified: textOf(raw, 'lastModifiedDateTime'),
   };
 };
 
