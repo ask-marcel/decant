@@ -27,9 +27,10 @@ const WHOLE_MESSAGE = '1000000';
 
 // A sign-in the substrate refuses says nothing about the sign-in every other source runs on. Named
 // `auth`, it would end an update for the sources after the chats, which have nothing to do with it.
-const SIGN_IN_AGAIN = 'Teams did not accept the sign-in for chats. Run `ask-marcel-office login`, then run decant again';
+// The remedy is in the message already: the call adds the sign-in command when a new sign-in cures it.
+const TEAMS_REFUSED = 'Teams did not accept the sign-in for chats';
 
-const chatsOnly = (error: ChatReaderError): ChatReaderError => (error.kind === 'auth' ? { kind: 'permanent', message: `${SIGN_IN_AGAIN}: ${error.message}` } : error);
+const chatsOnly = (error: ChatReaderError): ChatReaderError => (error.kind === 'auth' ? { kind: 'permanent', message: `${TEAMS_REFUSED}: ${error.message}` } : error);
 
 // Where a paged answer goes on from, when it says there is more. A place the walk already went on
 // from would page for ever, so it ends the walk.

@@ -101,7 +101,7 @@ describe('reading Teams chats through the ask-marcel library', () => {
     });
     const refused: Result<never, DriveReaderError> = err({
       kind: 'permanent',
-      message: 'Teams did not accept the sign-in for chats. Run `ask-marcel-office login`, then run decant again: chatsvcagg (Teams chat) token unavailable',
+      message: 'Teams did not accept the sign-in for chats: chatsvcagg (Teams chat) token unavailable',
     });
 
     expect(await reader.listChats()).toEqual(refused);

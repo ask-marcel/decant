@@ -625,6 +625,25 @@ describe('reacting to the ways Graph fails', () => {
     expect(converted).toEqual({ ok: false, error: { kind: 'auth', message: 'not authenticated' } });
   });
 
+  it('a lapsed sign-in names the command that signs in again', async () => {
+    const lapsed =
+      'The token helper gave no basic token: exit code 1, errorCode not_authenticated, 0 bytes on stdout. Run it by hand (`ask-marcel-office-auth token --tier basic`) to read its message and remedy.';
+    const { reader } = readerFor({ 'download-drive-item-as-markdown': [err({ type: 'auth_failed', code: 'not_authenticated', message: lapsed })] });
+
+    const converted = await reader.markdown({ driveId: 'b!one', itemId: '01A' });
+
+    expect(converted).toEqual({ ok: false, error: { kind: 'auth', message: `${lapsed} Run \`ask-marcel-office-auth login\` to sign in.` } });
+  });
+
+  it('a token helper that is not installed keeps its own remedy, since signing in again would not help', async () => {
+    const missing = 'No token helper was found. To fix it, install @ask-marcel/office-auth, or set ASKMARCEL_TOKEN_BASIC to a token.';
+    const { reader } = readerFor({ 'download-drive-item-as-markdown': [err({ type: 'auth_failed', code: 'token_helper_unavailable', message: missing })] });
+
+    const converted = await reader.markdown({ driveId: 'b!one', itemId: '01A' });
+
+    expect(converted).toEqual({ ok: false, error: { kind: 'auth', message: missing } });
+  });
+
   it('a call the library rejected as malformed is reported at once', async () => {
     const { reader, recorded } = readerFor({ 'download-drive-item-as-markdown': [err({ type: 'validation_error', message: 'itemId: expected string' })] });
 

@@ -105,7 +105,17 @@ then `ask-marcel-office-auth` on `PATH`. Thus `decant` needs no dependency on th
 this option, so the library uses `process.stdin.isTTY`. An interactive helper can open a browser to
 sign in. With `interactive: false`, the helper opens no browser and stops after 90 seconds at most,
 and a lapsed sign-in fails with `auth_failed` and a `code` (`not_authenticated` when there is no
-sign-in).
+sign-in). For the codes `not_authenticated` and `secondary_token_unavailable`, `translate` in
+`src/infra/drive-reader-marcel.ts` adds "Run `ask-marcel-office-auth login` to sign in." The
+library fills the bin names in its own messages.
+
+## Teams chats
+
+The chats come from the Teams substrate, not from Graph. The three chat commands use the
+`chatsvcagg` and `ic3` tokens that `ask-marcel-office-auth login` gets with the Graph token. When
+one of these tokens is not available, the library gives `auth_failed` with the code
+`secondary_token_unavailable`. `translate` adds the sign-in hint, and
+`src/infra/chat-reader-marcel.ts` changes the error to `permanent`, so that only the chats fail.
 
 ## Command reference (the surface this repo uses)
 
