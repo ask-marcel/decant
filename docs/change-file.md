@@ -419,6 +419,28 @@ these notes. The rules are the same as for a library: decant does not change a n
 `page_id` or a note whose front matter it cannot read, the report names a note that decant could
 not write, and the state of the notebook then holds `idsStamped: true`.
 
+## The rows of the SharePoint lists
+
+The lists of a site give one row for each list that a run writes, moves or removes. decant writes a
+list as one table, so a row tells that the table changed. It does not tell which rows of the list
+changed.
+
+- `source_kind` is `lists`. `source` is the name of the site, followed by ` (lists)`.
+- `key` is the Graph id of the list. The id stays the same when the list gets a new name.
+- `path` is the table of the list.
+- `added`: the list is new in `kb/`. `what` is empty.
+- `updated`: the rows or the columns of the list changed, with `what: ["content"]`. decant compares
+  a fingerprint of the shown columns and of the rows.
+- `moved`: the rows are the same, and the list has a new name, so its table is at a different
+  path. `what` is empty.
+- `removed`: the list is gone from the site. `when` is `null`.
+- `when`: the latest `lastModifiedDateTime` of the rows of the list, which is the `last_modified`
+  of the table. A list with no rows gives `null`. A removed row does not change this time.
+- `who` is always `unknown`.
+- `archive_path`: where the earlier table went under `kb/_archive/`, when the table moved or the
+  list is gone. A table that changes at the same path replaces the earlier table.
+- No row: a list that decant could not read or write.
+
 ## The pruned rows
 
 `decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that

@@ -196,6 +196,7 @@ const run = async (
     savedNotebook: async () => seeds.savedNotebook,
     syncLists: async (input) => {
       listsRuns.push(input.site.name);
+      rowsHandedTo.push({ source: `${input.site.name} (lists)`, recordChanges: input.recordChanges });
       if (seeds.failLists === true) return err({ step: 'listLists', cause: 'permanent', message: 'Forbidden' });
       const cause = seeds.failListsOf?.[input.site.id];
       if (cause !== undefined) return err({ step: 'listLists', cause, message: 'Forbidden' });
@@ -2065,5 +2066,13 @@ describe('the rows a run records as it goes', () => {
     const { rowsHandedTo } = await run([], { notebookId: '1-nb', recordChanges }, { notebooks });
 
     expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership Notebook', recordChanges }]);
+  });
+
+  it('the lists of a site get the place to record their rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+
+    const { rowsHandedTo } = await run([], { listsSite: 'Direction', recordChanges });
+
+    expect(rowsHandedTo).toEqual([{ source: 'Direction (lists)', recordChanges }]);
   });
 });

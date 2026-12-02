@@ -1,4 +1,7 @@
-import { renderListDocument } from '../domain/list-document.ts';
+import type { Change } from '../domain/change-row.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
+import { newestOf, renderListDocument } from '../domain/list-document.ts';
 import { LISTS_STATE_VERSION, emptyListsState, goneLists, listFileFor, listsRootName, parseListsState, serializeListsState, withList, withoutList } from '../domain/lists-state.ts';
 import type { ListRecord, ListsState } from '../domain/lists-state.ts';
 import type { Result } from '../domain/result.ts';
@@ -17,8 +20,10 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
-import { putAside } from './put-aside.ts';
-import type { WriteDown } from './put-aside.ts';
+import { letGo, setAside } from './put-aside.ts';
+import type { SetAside, WriteDown } from './put-aside.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
 
 export const LISTS_STATE_FILE = '.sync-state.json';
 
@@ -37,7 +42,13 @@ export type SyncListsDeps = {
   readonly writeDown?: WriteDown;
 };
 
-export type SyncListsInput = { readonly site: { readonly id: string; readonly name: string }; readonly dryRun: boolean; readonly concurrency: number };
+// `recordChanges` takes the rows of the lists, before each save of the state; absent, no row is kept.
+export type SyncListsInput = {
+  readonly site: { readonly id: string; readonly name: string };
+  readonly dryRun: boolean;
+  readonly concurrency: number;
+  readonly recordChanges?: RecordChanges;
+};
 
 export type SyncLists = (input: SyncListsInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -93,10 +104,37 @@ const readOne = async (deps: SyncListsDeps, siteId: string, list: SharePointList
   return { list, table: { columns: columns.value, rows: rows.value, fingerprint: listFingerprint(shown, rows.value) } };
 };
 
-type Done = { readonly apply: (state: ListsState) => ListsState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = { readonly apply: (state: ListsState) => ListsState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes>; readonly rows?: ReadonlyArray<Change> };
 
-const moveAside = async (deps: SyncListsDeps, roots: Roots, output: string, what: string): Promise<void> => {
-  for (const missed of await putAside(deps, [output])) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+// A table this run lets go goes under the archive; the place it went is what its row names.
+const moveAside = async (deps: SyncListsDeps, output: string, what: string): Promise<SetAside> => {
+  const aside = await setAside(deps, [output]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+  return aside;
+};
+
+const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
+
+const itemOf = (deps: SyncListsDeps, input: SyncListsInput, id: string): ItemOf => ({
+  sourceKind: 'lists',
+  source: sourceLabel({ kind: 'lists', name: input.site.name }),
+  key: id,
+  kbRoot: deps.kbRoot,
+});
+
+// The version of a table is the fingerprint of its rows and columns; the time of its change is that
+// of its newest row, as the table says.
+const rowOf = (deps: SyncListsDeps, input: SyncListsInput, read: TableRead, file: string, before: ListRecord | undefined, aside: SetAside): ReadonlyArray<Change> => {
+  const newest = newestOf(read.table.rows);
+  const row = writtenChange({
+    item: itemOf(deps, input, read.list.id),
+    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint },
+    after: { file, version: read.table.fingerprint },
+    ...(newest === undefined ? {} : { when: newest }),
+    archived: aside.moved[0]?.to,
+  });
+  return row === undefined ? [] : [row];
 };
 
 const writeOne = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, state: ListsState, read: TableRead, file: string): Promise<Done> => {
@@ -113,14 +151,24 @@ const writeOne = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
   }
   const before = state.lists[id];
-  if (before !== undefined && before.file !== file) await moveAside(deps, roots, before.file, 'supersede');
+  const aside = before !== undefined && before.file !== file ? await moveAside(deps, before.file, 'supersede') : NOTHING_ASIDE;
   const record: ListRecord = { file, fingerprint: read.table.fingerprint, name: read.list.name };
-  return { apply: (carried) => ({ ...withList(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {} };
+  return {
+    apply: (carried) => ({ ...withList(carried, id, record), retry: clearAttempt(carried.retry, id) }),
+    counted: { converted: 1 },
+    notes: {},
+    rows: rowOf(deps, input, read, file, before, aside),
+  };
 };
 
-const archiveGone = async (deps: SyncListsDeps, roots: Roots, gone: { readonly id: string; readonly record: ListRecord }): Promise<Done> => {
-  await moveAside(deps, roots, gone.record.file, 'archive');
-  return { apply: (carried) => withoutList(carried, gone.id), counted: { archived: 1 }, notes: { archived: [{ path: gone.record.name, reason: 'no longer on the site' }] } };
+const archiveGone = async (deps: SyncListsDeps, input: SyncListsInput, gone: { readonly id: string; readonly record: ListRecord }): Promise<Done> => {
+  const aside = await moveAside(deps, gone.record.file, 'archive');
+  return {
+    apply: (carried) => withoutList(carried, gone.id),
+    counted: { archived: 1 },
+    notes: { archived: [{ path: gone.record.name, reason: 'no longer on the site' }] },
+    rows: [removedChange(itemOf(deps, input, gone.id), gone.record.file, aside.moved[0]?.to)],
+  };
 };
 
 const counted = (summary: RunSummary, results: ReadonlyArray<Done>): RunSummary =>
@@ -140,17 +188,22 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ListsState };
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ListsState; readonly rows: ReadonlyArray<Change> };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-const save = async (deps: SyncListsDeps, roots: Roots, state: ListsState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${roots.root}/${LISTS_STATE_FILE}`, serializeListsState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
+const save = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(`${roots.root}/${LISTS_STATE_FILE}`, serializeListsState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
 // A list is worth writing when its fingerprint moved, its name changed, or it was never written, and it
@@ -202,9 +255,9 @@ const writeTables = async (
     const window = plan.slice(at, at + input.concurrency);
     const results = await Promise.all(window.map((entry) => writeOne(deps, input, roots, progressing.state, entry.read, entry.file)));
     for (const entry of window) deps.progress.step(entry.read.list.name);
-    progressing = fold(progressing, results);
-    const saved = await save(deps, roots, progressing.state);
+    const saved = await save(deps, input, roots, fold(progressing, results));
     if (!saved.ok) return saved;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -231,14 +284,14 @@ export const createSyncLists =
       unread
     );
     deps.progress.start(work.length, input.site.name);
-    const opening = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry } };
+    const opening = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
     const written = await writeTables(deps, input, roots, opening, work);
     deps.progress.done();
     if (!written.ok) return written;
-    const folded = fold(written.value, await Promise.all(goneLists(state, lists).map((entry) => archiveGone(deps, roots, entry))));
+    const folded = fold(written.value, await Promise.all(goneLists(state, lists).map((entry) => archiveGone(deps, input, entry))));
     // A list the site no longer holds leaves the ledger too: given up on, it would be named in every report.
     const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(lists.map((list) => list.id))) } };
-    const saved = await save(deps, roots, done.state);
+    const saved = await save(deps, input, roots, done);
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, sourceLabel({ kind: 'lists', name: input.site.name }), done.summary, notes);
