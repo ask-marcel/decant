@@ -73,3 +73,14 @@ export const withoutFrontMatter = (document: string): string => {
         .join('\n')
         .trim();
 };
+
+// A stamp with fields added before its closing fence, so a note written before decant kept them gets
+// them with no new conversion. A note that does not open with a whole stamp, or whose stamp already
+// has the first field, is not one to change: none.
+export const withFields = (document: string, fields: ReadonlyArray<FrontMatterField>): string | undefined => {
+  const lines = document.split('\n');
+  const close = lines.indexOf(FENCE, 1);
+  const first = `${fields[0]?.[0] ?? ''}:`;
+  if (lines[0] !== FENCE || close === NOT_FOUND || lines.slice(1, close).some((line) => line.startsWith(first))) return undefined;
+  return [...lines.slice(0, close), ...renderFrontMatter(fields).split('\n').slice(1, -1), ...lines.slice(close)].join('\n');
+};

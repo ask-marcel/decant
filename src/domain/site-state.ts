@@ -20,6 +20,10 @@ export type DriveState = {
   // Each folder of the library by id, at its path. Absent from a state from before they were kept,
   // and the sync then reads the library whole once, to record them. Additive, so `STATE_VERSION` stays.
   readonly folders?: Folders;
+  // True when each note of the library has the ids of its file. Absent from a state from before the
+  // ids: the next run adds them to the notes on disk, with no new conversion. Additive, so
+  // `STATE_VERSION` stays.
+  readonly idsStamped?: boolean;
 };
 
 export type SiteRef = { readonly id: string; readonly name: string; readonly webUrl: string };
@@ -96,6 +100,7 @@ const parseDrive = (raw: unknown): DriveState => {
     items: parseManifest(raw['items']),
     retry: parseRetry(raw['retry']),
     folders: parseFolders(raw['folders']),
+    ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
   };
 };
 

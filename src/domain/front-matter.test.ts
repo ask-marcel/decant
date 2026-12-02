@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { renderFrontMatter, withFrontMatter, withoutFrontMatter } from './front-matter.ts';
+import { renderFrontMatter, withFields, withFrontMatter, withoutFrontMatter } from './front-matter.ts';
 
 describe('stamping a generated markdown file with where it came from', () => {
   it('a converted document carries its source, its path and when it was synced', () => {
@@ -144,5 +144,41 @@ describe('taking the stamp off a document that already carries one', () => {
 
   it('a document that is nothing but its stamp reads as empty', () => {
     expect(withoutFrontMatter('---\nsource: x\n---\n')).toBe('');
+  });
+});
+
+describe('adding fields to the stamp of a note on disk', () => {
+  const NOTE = ['---', 'source: https://tenant.sharepoint.com/sites/X/Contrat.docx', 'path: Projets/Contrat.docx', '---', '', 'the contract', ''].join('\n');
+
+  it('the fields go at the end of the stamp, and the body stays as it was', () => {
+    const stamped = withFields(NOTE, [
+      ['item_id', '01ABC'],
+      ['drive_id', 'b!one'],
+    ]);
+
+    expect(stamped).toBe(
+      [
+        '---',
+        'source: https://tenant.sharepoint.com/sites/X/Contrat.docx',
+        'path: Projets/Contrat.docx',
+        'item_id: "01ABC"',
+        'drive_id: b!one',
+        '---',
+        '',
+        'the contract',
+        '',
+      ].join('\n')
+    );
+  });
+
+  it('a stamp that already has the first field is not changed again', () => {
+    const stamped = withFields(NOTE, [['path', 'Archive/Contrat.docx']]);
+
+    expect(stamped).toBeUndefined();
+  });
+
+  it('a note with no whole stamp is not changed', () => {
+    expect(withFields('the contract\n', [['item_id', '01ABC']])).toBeUndefined();
+    expect(withFields('---\npath: Projets/Contrat.docx\n', [['item_id', '01ABC']])).toBeUndefined();
   });
 });

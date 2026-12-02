@@ -556,7 +556,9 @@ pdf: ./Roadmap.pptx.pdf
 ```
 
 `item_id` and `drive_id` are the Graph ids of the file and of its library. The id of the file stays
-the same when the file gets a new name or moves to a different folder of its library.
+the same when the file gets a new name or moves to a different folder of its library. The first run
+of a library after an upgrade from a version with no ids adds them to the notes on disk. It
+downloads no file for this.
 
 ### How each kind of file is handled
 
