@@ -211,6 +211,12 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       const conversationId = readString(raw.value, 'conversationId');
       return conversationId === undefined ? err({ kind: 'permanent', message: 'the message names no conversation' }) : ok(conversationId);
     },
+    // `/me/messages` holds the mail of every folder. In an OData text a quote is written two times,
+    // and a Message-ID can hold one.
+    conversationsOfInternetMessageId: async (internetMessageId) => {
+      const raw = await call('list-mail-messages', { filter: `internetMessageId eq '${internetMessageId.replaceAll("'", "''")}'`, select: 'conversationId' });
+      return raw.ok ? ok(listOf(raw.value).flatMap((copy) => readString(copy, 'conversationId') ?? [])) : raw;
+    },
     ownAddresses: async () => {
       const raw = await call('get-current-user', { select: 'mail,userPrincipalName' });
       return raw.ok ? ok(addressesOf(raw.value)) : raw;

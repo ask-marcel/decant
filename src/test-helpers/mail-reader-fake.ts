@@ -18,6 +18,8 @@ export type MailReaderSeed = {
   readonly conversations?: Readonly<Record<string, ReadonlyArray<MailMessage>>>;
   // The message each address in Outlook on the web points at.
   readonly messageLinks?: Readonly<Record<string, string>>;
+  // The conversation of each copy of a mail, by the Message-ID that the copies carry.
+  readonly messageIds?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly bodies?: Readonly<Record<string, string>>;
   // The RFC headers one message carries. A message with none named here carries none, which is what
   // a thread's own root message looks like.
@@ -124,6 +126,11 @@ export const createMailReaderFake = (seed: MailReaderSeed = {}): MailReaderFake 
     messageOfLink: async (url) => {
       const found = seed.messageLinks?.[url];
       return found === undefined ? err({ kind: 'permanent', message: 'the address names no message' }) : ok(found);
+    },
+    conversationsOfInternetMessageId: async (internetMessageId) => {
+      calls.push(`conversationsOfInternetMessageId:${internetMessageId}`);
+      const refused = seed.failCalls?.['conversationsOfInternetMessageId'] ?? seed.failWith;
+      return refused ? err(refused) : ok(seed.messageIds?.[internetMessageId] ?? []);
     },
     conversationOf: async (messageId) => {
       calls.push(`conversationOf:${messageId}`);

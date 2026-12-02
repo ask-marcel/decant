@@ -71,10 +71,14 @@ export type MailSweep = {
 };
 
 // Finding one conversation from what a person holds of it: the address of a mail in Outlook on the
-// web, or the id of one of its messages.
+// web, the id of one of its messages, or the RFC Message-ID of one.
 export type MailLookup = {
   readonly messageOfLink: (url: string) => Promise<Result<string, MailReaderError>>;
   readonly conversationOf: (messageId: string) => Promise<Result<string, MailReaderError>>;
+  // The conversation of each copy of the mail that carries this Message-ID, in the order Graph gives
+  // them: a mail sent to its own sender has one copy in Sent Items and one in Inbox. None when no mail
+  // of the mailbox carries it.
+  readonly conversationsOfInternetMessageId: (internetMessageId: string) => Promise<Result<ReadonlyArray<string>, MailReaderError>>;
 };
 
 export type MailReader = ThreadReader & MailSweep & MailLookup;
