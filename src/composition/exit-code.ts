@@ -12,6 +12,12 @@ export const EXIT_DONE_WITH_FAILURES = 3;
 // Another decant process holds the knowledge base: nothing was read or written, so try again later.
 export const EXIT_LOCKED = 4;
 
+// A prune that stopped stopped the run; one whose files would not all delete finished with failures.
+export const pruneExitCode = (outcome: Result<ReadonlyArray<{ readonly stuck: number }>, unknown>): number => {
+  if (!outcome.ok) return EXIT_STOPPED;
+  return outcome.value.some((source) => source.stuck > 0) ? EXIT_DONE_WITH_FAILURES : EXIT_DONE;
+};
+
 export const exitCodeOf = (outcome: Result<ReadonlyArray<SourceRun>, unknown>): number => {
   if (!outcome.ok) return EXIT_STOPPED;
   return outcome.value.some((source) => source.summary.failed > 0) ? EXIT_DONE_WITH_FAILURES : EXIT_DONE;
