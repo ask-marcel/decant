@@ -1,4 +1,6 @@
 import type { Result } from '../domain/result.ts';
+import { REFUSED_PATHS } from '../use-cases/get-local.ts';
+import type { StepError } from '../use-cases/ports/step-error.ts';
 import type { SourceRun } from '../use-cases/sync-site.ts';
 
 // What a script that runs decant reads back. A backup, or a commit of the knowledge base, goes on
@@ -13,4 +15,11 @@ export const EXIT_LOCKED = 4;
 export const exitCodeOf = (outcome: Result<ReadonlyArray<SourceRun>, unknown>): number => {
   if (!outcome.ok) return EXIT_STOPPED;
   return outcome.value.some((source) => source.summary.failed > 0) ? EXIT_DONE_WITH_FAILURES : EXIT_DONE;
+};
+
+// A get of a path that decant can refuse before any work (inside the export folder, or a folder)
+// ends as a mistyped option does. Each other failed get stopped.
+export const exitCodeOfGet = (got: Result<unknown, StepError>): number => {
+  if (got.ok) return EXIT_DONE;
+  return REFUSED_PATHS.has(got.error.cause) ? EXIT_BAD_OPTIONS : EXIT_STOPPED;
 };
