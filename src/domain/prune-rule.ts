@@ -14,7 +14,7 @@ export type UnitFacts = {
 };
 
 // Young units are neither pruned nor counted: only an old unit that stays is kept by a rule.
-export type Verdict = { readonly kind: 'prune' } | { readonly kind: 'young' } | { readonly kind: 'keep'; readonly reason: string };
+export type Verdict = { readonly kind: 'prune'; readonly age: string } | { readonly kind: 'young' } | { readonly kind: 'keep'; readonly reason: string };
 
 const KEEP_LIST = 'in the keep list';
 const DATE_NOT_KNOWN = 'date not known';
@@ -31,10 +31,10 @@ const keep = (reason: string): Verdict => ({ kind: 'keep', reason });
 // A live unit is named only when its last activity is before the limit day: an open task from today is
 // not news. A unit whose age decant cannot tell always stays (rule 4).
 export const judge = (unit: UnitFacts, limit: string, keepList: ReadonlySet<string>): Verdict => {
-  if (unit.live !== undefined) return unit.activity !== undefined && isBefore(unit.activity, limit) ? keep(unit.live) : { kind: 'young' };
+  if (unit.live !== undefined) return isBefore(unit.activity ?? '', limit) ? keep(unit.live) : { kind: 'young' };
   if (unit.age === undefined) return keep(unit.unknown ?? DATE_NOT_KNOWN);
   if (!isBefore(unit.age, limit)) return { kind: 'young' };
-  return keepList.has(unit.key) ? keep(KEEP_LIST) : { kind: 'prune' };
+  return keepList.has(unit.key) ? keep(KEEP_LIST) : { kind: 'prune', age: unit.age };
 };
 
 export type KeepListError = { readonly kind: 'bad-line'; readonly line: number };
@@ -44,18 +44,18 @@ export type KeepListError = { readonly kind: 'bad-line'; readonly line: number }
 const fieldsOf = (line: string): ReadonlyArray<string> => {
   if (line.includes('\t')) return line.split('\t');
   const words = line.split(' ').filter((word) => word.length > 0);
-  return words.length < 3 ? words : [words[0] ?? '', words.slice(1, -1).join(' '), words.at(-1) ?? ''];
+  return [words.slice(0, 1).join(''), words.slice(1, -1).join(' '), words.slice(-1).join('')];
 };
 
 // Every unit the list names, or the number of the first line that names none.
 export const parseKeepList = (text: string): Result<ReadonlySet<string>, KeepListError> => {
   const keys = new Set<string>();
-  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const lines = text.split('\n').map((line) => line.trimEnd());
   for (const [index, line] of lines.entries()) {
     if (line.trim() === '' || line.startsWith('#')) continue;
     const fields = fieldsOf(line);
     if (fields.length !== 3 || fields.some((field) => field.length === 0)) return err({ kind: 'bad-line', line: index + 1 });
-    keys.add(keepKey(fields[0] ?? '', fields[1] ?? '', fields[2] ?? ''));
+    keys.add(fields.join('\t'));
   }
   return ok(keys);
 };
