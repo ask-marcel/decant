@@ -227,7 +227,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
 
 const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('people.started', {});
-  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun });
+  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(PEOPLE_NAME, summary.value.summary, input.dryRun));
   return summary;
 };

@@ -170,6 +170,7 @@ const run = async (
     savedChannels: async () => seeds.savedChannels ?? [{ id: 'ch-general', name: 'General' }],
     syncPeople: async (input) => {
       peopleRuns.push({ concurrency: input.concurrency, dryRun: input.dryRun });
+      rowsHandedTo.push({ source: 'People', recordChanges: input.recordChanges });
       if (fails('people')) return busy('people');
       return ok({ ...SOURCE_RUN, id: 'people', source: 'People' });
     },
@@ -2074,5 +2075,13 @@ describe('the rows a run records as it goes', () => {
     const { rowsHandedTo } = await run([], { listsSite: 'Direction', recordChanges });
 
     expect(rowsHandedTo).toEqual([{ source: 'Direction (lists)', recordChanges }]);
+  });
+
+  it('the people directory gets the place to record its rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+
+    const { rowsHandedTo } = await run([], { people: true, recordChanges });
+
+    expect(rowsHandedTo).toEqual([{ source: 'People', recordChanges }]);
   });
 });
