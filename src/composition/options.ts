@@ -323,12 +323,13 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
 
 export const USAGE = [
   'Usage: decant [update] [options]',
-  '       decant get <address or id> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
+  '       decant get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
   '                      the address of one file on SharePoint or OneDrive, or the id, the',
-  '                      Message-ID or the Outlook address of a mail (the whole conversation)',
+  '                      Message-ID or the Outlook address of a mail (the whole conversation),',
+  '                      or the path of a file on the disk (read with no sign-in)',
   '  --site-id <id>      sync this site without showing the picker',
   '  --site-url <url>    sync the site at this address (for sites the search index misses)',
   '  --drive-id <id>     sync only this library; repeat for several',

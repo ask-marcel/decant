@@ -40,6 +40,7 @@ import { createMailReaderFromCall } from '../infra/mail-reader-marcel.ts';
 import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
 import { appendTextAt, createBunFiles, removeFolderAt } from '../infra/files-bun.ts';
+import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-reader.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createRemoveFileWithin } from '../infra/remove-file.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
@@ -58,6 +59,7 @@ import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
 import { createGetFile } from '../use-cases/get-file.ts';
+import { createGetLocal } from '../use-cases/get-local.ts';
 import { PICKED_MAILBOX, createGetMail } from '../use-cases/get-mail.ts';
 import { createGetOne } from '../use-cases/get-one.ts';
 import type { GetOne } from '../use-cases/get-one.ts';
@@ -293,6 +295,12 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const fetchOne = createGetOne({
     getFile: createGetFile({ drive: reader, convertFile, kbRoot: config.kbRoot, pathBudget }),
     getMail: createGetMail({ reader: mail, renderThread: renderPicked, mailboxRoot: pickedRoot }),
+    // A file of the disk is read with no Graph call, so this get needs no sign-in.
+    getLocal: createGetLocal({
+      local: createBunLocalFiles(),
+      convertFor: (path) => createConvertFile({ reader: createDiskFileReader(createMarcelCall(api), path), files, clock, logger, progress, pathBudget }),
+      kbRoot: config.kbRoot,
+    }),
   });
   const syncMailbox = createSyncMailbox({ reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
   // A group inbox reads through its own commands but renders through the same path, so it gets the

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { resolve } from 'node:path';
 import { buildDeps } from './composition/build-deps.ts';
-import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_LOCKED, EXIT_STOPPED, exitCodeOf } from './composition/exit-code.ts';
+import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_LOCKED, EXIT_STOPPED, exitCodeOf, exitCodeOfGet } from './composition/exit-code.ts';
 import { readKeptConfig } from './composition/kept-zone.ts';
 import type { Config } from './composition/config.ts';
 import { asksAPerson, lockCommand, parseOptions, USAGE } from './composition/options.ts';
@@ -64,7 +64,7 @@ const work = async (options: { readonly value: Options }, config: Config): Promi
   if (options.value.command === 'get' && options.value.target !== undefined) {
     const got = await deps.getOne({ target: options.value.target, maxBytes: options.value.maxSizeMb * MB });
     printLine(got.ok ? got.value.path : `failed at ${got.error.step}: ${got.error.message}`);
-    return got.ok ? EXIT_DONE : EXIT_STOPPED;
+    return exitCodeOfGet(got);
   }
   const command = options.value.command === 'update' ? 'update' : 'sync';
   const summaries = await deps.runSync({
