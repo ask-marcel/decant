@@ -1,4 +1,17 @@
 import { canonicalCursor } from './utilities/graph-cursor.ts';
+import { compareText } from './utilities/compare-text.ts';
+
+// One message of a post, the root or a reply, as the rows of the change file compare it: when Graph
+// last changed it, when its text was last edited (empty when never), whether it was deleted, and who
+// wrote it. `mine` is absent while the read does not know who is signed in.
+export type PostMessage = {
+  readonly id: string;
+  readonly modified: string;
+  readonly edited: string;
+  readonly deleted: boolean;
+  readonly writerId: string;
+  readonly mine?: boolean;
+};
 
 // One root post in a channel of a Microsoft Team, as the channel delta answers for it. Only what
 // the sync needs to decide and to file: the post and its replies are rendered by the library, so
@@ -15,6 +28,8 @@ export type ChannelPost = {
   // A real link, which Graph gives for a channel post where it gives none for a mail or a task.
   readonly webUrl: string;
   readonly preview: string;
+  // The root and then each reply, oldest first. Absent when the delta was read without the replies.
+  readonly messages?: ReadonlyArray<PostMessage>;
 };
 
 export type PostsDeltaPage = { readonly posts: ReadonlyArray<ChannelPost>; readonly nextLink?: string; readonly deltaLink?: string };
@@ -60,10 +75,35 @@ const previewOf = (body: unknown): string => {
   return (text ?? '').slice(0, PREVIEW_LENGTH);
 };
 
+const fieldOf = (raw: unknown, key: string): unknown => (isRecord(raw) ? raw[key] : undefined);
+
+const messageOf = (raw: unknown, id: string): PostMessage => ({
+  id,
+  modified: readString(raw, 'lastModifiedDateTime') ?? '',
+  edited: readString(raw, 'lastEditedDateTime') ?? '',
+  deleted: readString(raw, 'deletedDateTime') !== undefined,
+  writerId: readString(fieldOf(fieldOf(raw, 'from'), 'user'), 'id') ?? '',
+});
+
+const replyOf = (raw: unknown): ReadonlyArray<PostMessage> => {
+  const id = readString(raw, 'id');
+  return id === undefined ? [] : [messageOf(raw, id)];
+};
+
+// Graph inlines the replies of a post when the delta is read with them, in an order it does not
+// promise, and leaves the field out when it is not.
+const messagesOf = (raw: Record<string, unknown>, id: string): Pick<ChannelPost, 'messages'> => {
+  const replies = raw['replies'];
+  if (!Array.isArray(replies)) return {};
+  const oldestFirst = replies.toSorted((left: unknown, right: unknown) => compareText(readString(left, 'createdDateTime') ?? '', readString(right, 'createdDateTime') ?? ''));
+  return { messages: [messageOf(raw, id), ...oldestFirst.flatMap(replyOf)] };
+};
+
 export const parseChannelPost = (raw: unknown): ChannelPost | undefined => {
   const id = readString(raw, 'id');
   if (!isRecord(raw) || id === undefined || !isRootPost(raw)) return undefined;
   return {
+    ...messagesOf(raw, id),
     id,
     subject: readString(raw, 'subject') ?? '',
     author: authorOf(raw),
@@ -74,6 +114,10 @@ export const parseChannelPost = (raw: unknown): ChannelPost | undefined => {
     preview: previewOf(raw['body']),
   };
 };
+
+// The messages of each post, each told as yours or not by the id of the signed-in user.
+export const withOwner = (posts: ReadonlyArray<ChannelPost>, ownId: string): ReadonlyArray<ChannelPost> =>
+  posts.map((post) => (post.messages === undefined ? post : { ...post, messages: post.messages.map((message) => ({ ...message, mine: message.writerId === ownId })) }));
 
 // A post with a subject is found by it; most have none, and are found by what they open with.
 export const postTitle = (post: ChannelPost): string => {
