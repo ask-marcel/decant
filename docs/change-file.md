@@ -410,6 +410,15 @@ A OneNote notebook gives one row for each page that a run writes, moves or remov
 - No row: a page that decant could not read or write, and a page in a section that decant could
   not list.
 
+### The first run of a notebook after the ids
+
+The note of a page has `page_id`, `section_id` and `notebook_id` in its front matter. The first run
+of each notebook after the upgrade adds the three ids to each note on disk that does not have them.
+It takes the ids from the state of the notebook, so it reads no page. This run gives no row for
+these notes. The rules are the same as for a library: decant does not change a note that has
+`page_id` or a note whose front matter it cannot read, the report names a note that decant could
+not write, and the state of the notebook then holds `idsStamped: true`.
+
 ## The pruned rows
 
 `decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
