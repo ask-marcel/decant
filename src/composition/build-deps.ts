@@ -1,9 +1,11 @@
 import { tmpdir } from 'node:os';
 import { commands, createLocalFileReader, createReadClient } from '@ask-marcel/office-read';
+import { commands as writeCommands, createWriteClient } from '@ask-marcel/office-write';
 import type { SiteRef } from '../domain/site-state.ts';
 import { createSystemClock } from '../infra/clock-system.ts';
 import type { MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
 import { createDriveReaderFromApi, createMarcelCall } from '../infra/drive-reader-marcel.ts';
+import { withPdfRenders } from './pdf-renders.ts';
 import { MAILBOX_NAME } from '../domain/mail-state.ts';
 import { createGroupReaderFromCall } from '../infra/group-reader-marcel.ts';
 import type { GroupReader } from '../use-cases/ports/group-reader.ts';
@@ -122,7 +124,8 @@ const withChildConversion = (registry: Readonly<Partial<Record<string, MarcelCom
 // sign-in fails with an auth error the run reports.
 const realApi = (child: ChildConversion): MarcelApi => {
   const status = createStderrStatus();
-  const registry = withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child);
+  const read = withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child);
+  const registry = withPdfRenders(read, writeCommands as Readonly<Partial<Record<string, MarcelCommand>>>, createWriteClient());
   return { graph: createReadClient(), fs: createLocalFileReader(), commands: registry, notify: status, convertBytes: child.bytes };
 };
 
