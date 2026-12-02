@@ -426,7 +426,7 @@ const syncTheNotebook = async (deps: RunSyncDeps, input: RunSyncInput, notebook:
 
 const syncTheLists = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('lists.started', { site: site.id });
-  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun });
+  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(summary.value.source, summary.value.summary, input.dryRun));
   return summary;
 };

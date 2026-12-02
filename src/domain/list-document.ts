@@ -17,7 +17,7 @@ const stated = (value: string): string | undefined => (value.length > 0 ? value 
 // The newest change across the rows, which is what the list's own `lastModifiedDateTime` would say
 // if Graph moved it for a row edit, and it does not always. The moments are UTC in one shape, so
 // the greatest string is the latest moment.
-const newestOf = (rows: ReadonlyArray<ListItem>): string | undefined =>
+export const newestOf = (rows: ReadonlyArray<ListItem>): string | undefined =>
   stated(
     rows
       .map((row) => row.lastModified)
