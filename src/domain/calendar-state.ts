@@ -8,6 +8,8 @@ import { err, ok } from './result.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { dayIn } from './zoned-day.ts';
 import { parseAttempts } from './retry-ledger.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Attempts } from './retry-ledger.ts';
 
 export const CALENDAR_STATE_VERSION = 1;
@@ -60,7 +62,7 @@ export type CalendarState = {
   // The events that could not be fetched or written, by event id, three runs at most on the same
   // version.
   readonly retry?: Attempts;
-};
+} & PruneMark;
 
 export type CalendarStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -124,6 +126,7 @@ export const parseCalendarState = (raw: unknown): Result<CalendarState, Calendar
     since: readString(raw, 'since'),
     events: eventsOf(raw['events']),
     retry: parseAttempts(raw['retry']),
+    ...pruneMarkOf(raw),
   });
 };
 

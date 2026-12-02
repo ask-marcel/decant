@@ -2,6 +2,8 @@ import { safeSegment } from './kb-path.ts';
 import type { MailFolder } from './mail-folder.ts';
 import type { MessageMarks, MessageRecord } from './message-record.ts';
 import { draftChanged, parseMessageRecords, readChanged, sameMarks } from './message-record.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
@@ -125,7 +127,7 @@ export type MailboxState = {
   // The addresses the mailbox sends from, as the last sweep read them: what tells the message index a
   // message sent from one received. Additive: a file from before holds none.
   readonly ownAddresses: ReadonlyArray<string>;
-};
+} & PruneMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -233,6 +235,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     titles: textsOf(raw['titles']),
     unsweptFolders: textsOf(raw['unsweptFolders']),
     ownAddresses: stringList(raw['ownAddresses']),
+    ...pruneMarkOf(raw),
   });
 };
 

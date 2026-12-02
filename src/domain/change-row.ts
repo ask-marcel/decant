@@ -6,6 +6,10 @@ export type ChangeKind = 'added' | 'updated' | 'moved' | 'removed' | 'pruned';
 // Whether the signed-in user made the change. `unknown` when the source does not say who did.
 export type ChangeWho = 'me' | 'other' | 'unknown';
 
+// The kind of source of a row: a synced source, or for a pruned row the archive and what `decant get`
+// fetched, which keep no state.
+export type RowSourceKind = SourceKind | 'archive' | 'picked';
+
 export type ChangeWhat =
   | 'new_message'
   | 'removed_message'
@@ -26,7 +30,7 @@ export type ChangeWhat =
 // The fields every source fills, then the fields of one kind of source. A source-specific field
 // left undefined is not written; one set to null is written as null.
 export type Change = {
-  readonly sourceKind: SourceKind;
+  readonly sourceKind: RowSourceKind;
   readonly source: string;
   readonly key: string;
   readonly kind: ChangeKind;
