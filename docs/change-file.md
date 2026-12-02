@@ -454,14 +454,21 @@ The org chart (`_org-chart.md`) gives no row.
 - `key` is the Graph id of the user.
 - `path` is the page of the person.
 - `added`: the person is new in `kb/`. `what` is empty.
-- `updated`: a value that the page shows changed, with `what: ["content"]`. A new name moves the
-  page, so this row also has `previous_path`.
+- `updated`, with `what`:
+  - `role`: the title, the department or the manager changed.
+  - `content`: a different value that the page shows changed: the name, the address, a phone
+    number, the office, the Teams or the reports.
+  A new name moves the page, so this row also has `previous_path`.
 - `removed`: the person is in no Team that decant reads. `when` is `null`.
 - `when` is always `null`: the directory does not give the time of a change. `who` is always
   `unknown`.
 - `archive_path`: where the earlier page went under `kb/_archive/`, when the page moved or the
   person is gone.
-- No row: a person whose profile decant could not read.
+- No row: a page that decant writes again only for a new link to a different page, and a person
+  whose profile decant could not read.
+
+A page from a run before the rows has no record of its role. Its first change gives `content`,
+not `role`.
 
 ## The pruned rows
 

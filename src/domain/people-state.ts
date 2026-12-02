@@ -1,4 +1,6 @@
 import type { Colleague } from './directory.ts';
+import { parseMarks } from './item-change.ts';
+import type { Marks } from './item-change.ts';
 import { freePath, safeSegment } from './kb-path.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
@@ -16,7 +18,8 @@ export const PEOPLE_NAME = 'People';
 // offers no delta on people the library exposes and the profiles are read whole every run; the
 // file is what moves aside when the person is renamed or leaves; the name is what is left to call
 // them by once the directory no longer has them.
-export type PersonRecord = { readonly file: string; readonly name: string; readonly fingerprint: string };
+// `marks` are what a change row compares; a person written before the rows has none.
+export type PersonRecord = { readonly file: string; readonly name: string; readonly fingerprint: string; readonly marks?: Marks };
 
 export type PeopleState = {
   readonly version: typeof PEOPLE_STATE_VERSION;
@@ -41,11 +44,15 @@ const readString = (record: Record<string, unknown>, key: string): string | unde
   return typeof value === 'string' ? value : undefined;
 };
 
-const recordOf = (entry: Record<string, unknown>): PersonRecord => ({
-  file: readString(entry, 'file') ?? '',
-  name: readString(entry, 'name') ?? '',
-  fingerprint: readString(entry, 'fingerprint') ?? '',
-});
+const recordOf = (entry: Record<string, unknown>): PersonRecord => {
+  const marks = parseMarks(entry['marks']);
+  return {
+    file: readString(entry, 'file') ?? '',
+    name: readString(entry, 'name') ?? '',
+    fingerprint: readString(entry, 'fingerprint') ?? '',
+    ...(marks === undefined ? {} : { marks }),
+  };
+};
 
 const peopleOf = (raw: unknown): Readonly<Record<string, PersonRecord>> => {
   if (!isRecord(raw)) return {};
@@ -57,7 +64,12 @@ export const parsePeopleState = (raw: unknown): Result<PeopleState, PeopleStateE
   const source = raw['source'];
   if (!isRecord(source) || readString(source, 'kind') !== 'people') return err({ kind: 'malformed', message: 'state is not the people directory' });
   if (raw['version'] !== PEOPLE_STATE_VERSION) return err({ kind: 'malformed', message: `state is version ${String(raw['version'])}, not ${PEOPLE_STATE_VERSION}` });
-  return ok({ ...emptyPeopleState(), lastRun: readString(raw, 'lastRun') ?? '', people: peopleOf(raw['people']), retry: parseAttempts(raw['retry']) });
+  return ok({
+    ...emptyPeopleState(),
+    lastRun: readString(raw, 'lastRun') ?? '',
+    people: peopleOf(raw['people']),
+    retry: parseAttempts(raw['retry']),
+  });
 };
 
 export const withPerson = (state: PeopleState, id: string, record: PersonRecord): PeopleState => ({ ...state, people: { ...state.people, [id]: record } });
