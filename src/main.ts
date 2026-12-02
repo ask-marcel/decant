@@ -29,7 +29,6 @@ const run = async (): Promise<number> => {
       platform: process.platform,
       resolvePath: resolve,
       getsOne: options.value.command === 'get',
-      interactive: options.value.command === 'sync',
       timezone: options.value.timezone,
       convertTimeoutSeconds: options.value.convertTimeoutSeconds,
       machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,

@@ -3,7 +3,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { keepZone, readKeptConfig } from './kept-zone.ts';
 
-const INPUT = { env: {}, interactive: false, timezone: '', machineTimezone: 'Europe/Berlin' };
+const INPUT = { env: {}, timezone: '', machineTimezone: 'Europe/Berlin' };
 
 describe('the zone a knowledge base keeps', () => {
   // A run in Germany counted its days in Berlin time and one in Shanghai counts them there. Read
