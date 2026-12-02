@@ -6,8 +6,10 @@ import type { GetTarget } from '../domain/get-target.ts';
 import { err, ok } from '../domain/result.ts';
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import type { WholeKind } from '../use-cases/run-sync.ts';
+import { PRUNE_DAYS_SHAPE, PRUNE_KINDS_SHAPE, parsePruneDays, parsePruneKinds } from '../domain/prune-settings.ts';
+import type { PruneKind } from '../domain/prune-settings.ts';
 
-export type Command = 'sync' | 'update' | 'get';
+export type Command = 'sync' | 'update' | 'get' | 'prune';
 
 export type Options = {
   readonly command: Command;
@@ -57,6 +59,15 @@ export type Options = {
   // composed rather than here: a default read at module load would be a runtime value frozen into a
   // constant.
   readonly timezone: string;
+  // `prune --older-than`: the age in days past which a unit is deleted, for this prune only.
+  readonly olderThan?: number;
+  // `--prune-older-than` on a sync: the number of days to keep for every later sync, or off to remove it.
+  readonly pruneOlderThan?: number | 'off';
+  // The kinds of source a prune leaves out, and the mail folders whose threads stay. Absent: none.
+  readonly pruneSkip?: ReadonlyArray<PruneKind>;
+  readonly pruneKeepFolders?: ReadonlyArray<string>;
+  // A file with one unit to keep on each line, read at each prune of this run.
+  readonly pruneKeepList?: string;
 };
 
 export type OptionsError = { readonly kind: 'bad-option'; readonly message: string };
@@ -114,6 +125,11 @@ const FLAGS_WITH_VALUE = new Set([
   '--keep-runs',
   '--timezone',
   '--out',
+  '--older-than',
+  '--prune-older-than',
+  '--prune-skip',
+  '--prune-keep-folder',
+  '--prune-keep-list',
 ]);
 
 // Refused here rather than at the first message. A tenant reports its
@@ -182,6 +198,24 @@ const withOut = (options: Options, value: string): Result<Options, OptionsError>
 
 type ValueFlag = (options: Options, value: string) => Result<Options, OptionsError>;
 
+const withOlderThan: ValueFlag = (options, value) => {
+  const days = parsePruneDays(value);
+  return days.ok ? ok({ ...options, olderThan: days.value }) : err({ kind: 'bad-option', message: `--older-than expects ${PRUNE_DAYS_SHAPE}, got: ${value}` });
+};
+
+const withPruneOlderThan: ValueFlag = (options, value) => {
+  if (value === 'off') return ok({ ...options, pruneOlderThan: 'off' });
+  const days = parsePruneDays(value);
+  return days.ok ? ok({ ...options, pruneOlderThan: days.value }) : err({ kind: 'bad-option', message: `--prune-older-than expects ${PRUNE_DAYS_SHAPE}, or off, got: ${value}` });
+};
+
+// A kind named twice, in one value or in two, is left out once.
+const withPruneSkip: ValueFlag = (options, value) => {
+  const kinds = parsePruneKinds(value);
+  if (!kinds.ok) return err({ kind: 'bad-option', message: `--prune-skip expects ${PRUNE_KINDS_SHAPE}, got: ${value}` });
+  return ok({ ...options, pruneSkip: [...new Set([...(options.pruneSkip ?? []), ...kinds.value])] });
+};
+
 // The chats are one source, so `all` here follows every chat of it and lists no kind of source.
 const withChats: ValueFlag = (options, value) => (value === 'all' ? ok({ ...options, chats: true }) : err({ kind: 'bad-option', message: `--chats expects all, got: ${value}` }));
 
@@ -217,6 +251,11 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--keep-runs', withKeepRuns],
   ['--timezone', withTimezone],
   ['--out', withOut],
+  ['--older-than', withOlderThan],
+  ['--prune-older-than', withPruneOlderThan],
+  ['--prune-skip', withPruneSkip],
+  ['--prune-keep-folder', (options, value) => ok({ ...options, pruneKeepFolders: [...(options.pruneKeepFolders ?? []), value] })],
+  ['--prune-keep-list', (options, value) => ok({ ...options, pruneKeepList: value })],
 ]);
 
 const withValue = (options: Options, flag: string, value: string): Result<Options, OptionsError> => (VALUE_FLAGS.get(flag) ?? withSize)(options, value);
@@ -256,10 +295,10 @@ const withTarget = (options: Options, token: string): Result<Options, OptionsErr
 
 const takesTarget = (options: Options): boolean => options.command === 'get' && options.target === undefined;
 
-const COMMANDS: ReadonlySet<string> = new Set<Command>(['sync', 'update', 'get']);
+const COMMANDS: ReadonlySet<string> = new Set<Command>(['sync', 'update', 'get', 'prune']);
 
 const parseWord = (options: Options, token: string): Result<Options, OptionsError> => {
-  if (token === 'update' || token === 'sync' || token === 'get') return ok({ ...options, command: token });
+  if (COMMANDS.has(token)) return ok({ ...options, command: token as Command });
   return takesTarget(options) ? withTarget(options, token) : err({ kind: 'bad-option', message: `unexpected argument: ${token}` });
 };
 
@@ -289,13 +328,38 @@ const checkedGet = (options: Options, named: ReadonlyArray<string>): Result<Opti
   return unused === undefined ? ok(options) : err({ kind: 'bad-option', message: `${unused} does not work with get` });
 };
 
+// The flags that `prune` uses: the number, what to keep, a dry run, the folder and its zone, and the
+// days of change files to keep.
+const PRUNE_FLAGS: ReadonlySet<string> = new Set(['--older-than', '--prune-skip', '--prune-keep-folder', '--prune-keep-list', '--dry-run', '--out', '--timezone', '--keep-runs', '--help', '-h']);
+
+// A prune reads no source, so it takes no source and none of the options of a sync.
+const checkedPrune = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
+  if (namesSource(options)) return err({ kind: 'bad-option', message: 'prune takes no source' });
+  if (options.pruneOlderThan !== undefined) return err({ kind: 'bad-option', message: '--prune-older-than does not work with prune: give --older-than' });
+  const unused = named.find((token) => token.startsWith('-') && !PRUNE_FLAGS.has(token));
+  return unused === undefined ? ok(options) : err({ kind: 'bad-option', message: `${unused} does not work with prune` });
+};
+
+// What a sync leaves out and keeps is kept with the number, so it needs a number in the same command.
+const checkedPruneKeep = (options: Options): Result<Options, OptionsError> => {
+  if (typeof options.pruneOlderThan === 'number') return ok(options);
+  const alone = [options.pruneSkip === undefined ? undefined : '--prune-skip', options.pruneKeepFolders === undefined ? undefined : '--prune-keep-folder'].find(Boolean);
+  return alone === undefined ? ok(options) : err({ kind: 'bad-option', message: `${alone} works only with prune or --prune-older-than` });
+};
+
+const checkedCommand = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
+  if (options.olderThan !== undefined && options.command !== 'prune') return err({ kind: 'bad-option', message: '--older-than works only with prune' });
+  if (options.command === 'prune') return checkedPrune(options, named);
+  return options.command === 'get' ? checkedGet(options, named) : checkedPruneKeep(options);
+};
+
 // Before, the last command word replaced the first, and `decant update get <address>` ran a get.
 const checked = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
   const commands = named.filter((token) => COMMANDS.has(token));
   if (commands.length > 1) return err({ kind: 'bad-option', message: `give only one command, not ${commands[0]} and ${commands[1]}` });
   if (options.maxAgeMinutes !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--max-age works only with update' });
   if (options.since !== undefined && options.sinceDays !== undefined) return err({ kind: 'bad-option', message: 'give --since or --since-days, not both' });
-  return options.command === 'get' ? checkedGet(options, named) : ok(options);
+  return checkedCommand(options, named);
 };
 
 // Only a sync that can ask questions has a person at the computer. An `update`, a `get` or a run
@@ -324,6 +388,7 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
 export const USAGE = [
   'Usage: decant [update] [options]',
   '       decant get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
+  '       decant prune --older-than <days> [--dry-run] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
@@ -342,6 +407,17 @@ export const USAGE = [
   '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
   '  --keep-runs <days>  keep the change files of kb/_runs/ for this many days (default 7)',
+  '  prune --older-than <days>',
+  '                      delete each note, and its files, that stopped being live more than this many days ago',
+  '                      (no Graph call; with no number, the number that --prune-older-than kept)',
+  '  --prune-older-than <days|off>',
+  '                      prune after this sync and after each later sync, and keep the number; off removes it',
+  '  --prune-skip <kinds>',
+  '                      leave these kinds out of the prune, with commas: site,notebook (kept with the number)',
+  '  --prune-keep-folder <name>',
+  '                      keep the threads of this mail folder; repeat for more folders (kept with the number)',
+  '  --prune-keep-list <file>',
+  '                      keep each unit of this file, one "<source_kind> <source> <key>" a line (read at each prune)',
   '  --out <folder>      write the knowledge base to this folder (default kb, or KB_ROOT)',
   '  --dry-run           show what would be done, write nothing',
   '  --max-size-mb <n>   skip files larger than this (default 50)',
