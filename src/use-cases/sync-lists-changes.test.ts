@@ -147,3 +147,38 @@ describe('the rows of the lists of a site', () => {
     expect(files.written.has(STATE_PATH)).toBe(false);
   });
 });
+
+describe('the ids of the table of a list', () => {
+  it('the table of a list names the ids of the list and of its site', async () => {
+    const { files } = await sync({});
+
+    expect(files.written.get(`kb/${NOTE}`)).toContain('list_id: projects\nsite_id: site-1\n');
+  });
+
+  it('the first run after the ids adds them to the tables on disk, with no row', async () => {
+    const { files, seen } = await sync(known({ ...RECORDED, fingerprint: SAME }));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe('---\nlist: Projects\nlist_id: projects\nsite_id: site-1\n---\n\n# Projects\n');
+    expect(seen.rows).toStrictEqual([]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBe(true);
+  });
+
+  it('lists whose tables have their ids do not add them again', async () => {
+    const { files } = await sync(known({ ...RECORDED, fingerprint: SAME }, (state) => ({ ...state, idsStamped: true })));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+
+  it('a table that will not take its ids is named as failed, and the next run tries again', async () => {
+    const { files, result } = await sync(known({ ...RECORDED, fingerprint: SAME }), [list()], { failWrites: 'Projects.md' });
+
+    expect(result.ok && result.value.notes.failed).toStrictEqual([{ path: 'Projects', reason: `its note did not get its ids: cannot write kb/${NOTE}` }]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBeUndefined();
+  });
+
+  it('a dry run adds no id', async () => {
+    const { files } = await sync(known({ ...RECORDED, fingerprint: SAME }), [list()], { dryRun: true });
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+});

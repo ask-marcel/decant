@@ -24,6 +24,7 @@ import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { stampIds } from './stamp-ids.ts';
 
 export const LISTS_STATE_FILE = '.sync-state.json';
 
@@ -140,7 +141,7 @@ const rowOf = (deps: SyncListsDeps, input: SyncListsInput, read: TableRead, file
 const writeOne = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, state: ListsState, read: TableRead, file: string): Promise<Done> => {
   const written = await deps.files.writeText(
     file,
-    renderListDocument({ list: read.list, site: input.site.name, columns: read.table.columns, rows: read.table.rows, syncedAt: deps.clock.nowIso() })
+    renderListDocument({ list: read.list, site: input.site.name, siteId: input.site.id, columns: read.table.columns, rows: read.table.rows, syncedAt: deps.clock.nowIso() })
   );
   const id = read.list.id;
   if (!written.ok) {
@@ -204,6 +205,27 @@ const save = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, pr
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${roots.root}/${LISTS_STATE_FILE}`, serializeListsState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
+};
+
+// The tables written before decant kept the ids of their list get them one time, from the record of
+// each list, with no new write of the table: one written in this run has them already and stays as it
+// is. A table that will not take its ids is named as failed, and the next run tries again.
+const stampTables = async (deps: SyncListsDeps, input: SyncListsInput, done: Progressing): Promise<Progressing> => {
+  if (done.state.idsStamped === true) return done;
+  const failures = await stampIds(
+    deps.files,
+    Object.entries(done.state.lists).map(([id, record]) => ({
+      label: record.name,
+      path: record.file,
+      fields: [
+        ['list_id', id],
+        ['site_id', input.site.id],
+      ],
+    }))
+  );
+  if (failures.length > 0)
+    return { ...done, summary: { ...done.summary, failed: done.summary.failed + failures.length }, notes: { ...done.notes, failed: [...done.notes.failed, ...failures] } };
+  return { ...done, state: { ...done.state, idsStamped: true } };
 };
 
 // A list is worth writing when its fingerprint moved, its name changed, or it was never written, and it
@@ -290,7 +312,7 @@ export const createSyncLists =
     if (!written.ok) return written;
     const folded = fold(written.value, await Promise.all(goneLists(state, lists).map((entry) => archiveGone(deps, input, entry))));
     // A list the site no longer holds leaves the ledger too: given up on, it would be named in every report.
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(lists.map((list) => list.id))) } };
+    const done = await stampTables(deps, input, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(lists.map((list) => list.id))) } });
     const saved = await save(deps, input, roots, done);
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
