@@ -1,4 +1,5 @@
 import { isBefore } from './sync-window.ts';
+import { compareText } from './utilities/compare-text.ts';
 
 // What a source state keeps of its prunes. `prunedBefore` is the limit day of the last prune: a read
 // of the whole source skips each unit that the state does not hold and that a prune would delete now
@@ -39,7 +40,7 @@ const ageOf = (raw: Record<string, unknown>): ItemAge => ({
 // items were written in.
 export const withAge = <S extends PruneMark>(state: S, id: string, age: ItemAge): S => ({
   ...state,
-  ages: Object.fromEntries(Object.entries({ ...state.ages, [id]: age }).toSorted(([left], [right]) => (left < right ? -1 : 1))),
+  ages: Object.fromEntries(Object.entries({ ...state.ages, [id]: age }).toSorted(([left], [right]) => compareText(left, right))),
 });
 
 export const withoutAge = <S extends PruneMark>(state: S, id: string): S =>

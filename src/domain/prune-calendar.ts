@@ -10,9 +10,10 @@ import type { UnitFacts } from './prune-rule.ts';
 const DAY = 86_400_000;
 
 // What a calendar state keeps of the age of an event when it writes it.
-export const eventAge = (event: CalendarEvent): ItemAge => ({ end: event.end, ...(event.seriesEnd === undefined ? {} : { seriesEnd: event.seriesEnd }) });
+export const eventAge = (event: CalendarEvent): ItemAge => ({ end: event.end, seriesEnd: event.seriesEnd });
 
-// The day after the last day of a series: its last occurrence ends on that day at the latest.
+// The day after the last day of a series: its last occurrence ends on that day at the latest. A rule
+// with a count of occurrences, or a day that does not read, has none.
 const dayAfter = (day: string): string | undefined => {
   const at = Date.parse(day);
   return Number.isNaN(at) ? undefined : new Date(at + DAY).toISOString().slice(0, 10);
@@ -24,7 +25,7 @@ const endOf = (record: EventRecord, age: ItemAge | undefined): string | undefine
 
 const seriesFacts = (key: string, record: EventRecord, seriesEnd: string): UnitFacts => {
   if (seriesEnd === 'none') return { key, live: 'the series has no end', activity: record.lastModified };
-  const after = seriesEnd === 'numbered' ? undefined : dayAfter(seriesEnd);
+  const after = dayAfter(seriesEnd);
   return after === undefined ? { key, unknown: 'date not known' } : { key, age: after };
 };
 
@@ -43,7 +44,7 @@ export const calendarUnits = (state: CalendarState, kbRoot: string): ReadonlyArr
   Object.entries(state.events).map(([id, record]) => ({
     facts: factsOf(id, record, state.ages?.[id]),
     note: relativeTo(kbRoot, record.file),
-    files: record.outputs.includes(record.file) ? record.outputs : [record.file, ...record.outputs],
+    files: [...new Set([record.file, ...record.outputs])],
     row: { sourceKind: 'calendar', source: CALENDAR_NAME, key: id, kind: 'pruned', what: [], who: 'unknown', path: relativeTo(kbRoot, record.file) },
     ageLabel: 'ended',
   }));
@@ -51,8 +52,6 @@ export const calendarUnits = (state: CalendarState, kbRoot: string): ReadonlyArr
 // Whether an event that the state does not hold, read whole again, is one a prune deleted or would
 // delete now: not a series with no end, a series with a count, or an event with no end.
 export const eventAgeMoment = (event: CalendarEvent): { readonly age?: string; readonly live: boolean } => {
-  if (event.seriesEnd === undefined) return event.end.length === 0 ? { live: false } : { age: event.end, live: false };
   if (event.seriesEnd === 'none') return { live: true };
-  const after = event.seriesEnd === 'numbered' ? undefined : dayAfter(event.seriesEnd);
-  return after === undefined ? { live: false } : { age: after, live: false };
+  return { live: false, age: event.seriesEnd === undefined ? event.end : dayAfter(event.seriesEnd) };
 };

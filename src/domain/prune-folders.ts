@@ -22,15 +22,15 @@ const unitOf = (
   ageLabel: string
 ): PruneUnit => {
   const row: Change = { sourceKind, source, key, kind: 'pruned', what: [], who: 'unknown', path: note };
-  const facts = age === undefined || age.length === 0 ? { key: keepKey(sourceKind, source, key), unknown: 'date not known' } : { key: keepKey(sourceKind, source, key), age };
+  const facts = age === undefined ? { key: keepKey(sourceKind, source, key), unknown: 'date not known' } : { key: keepKey(sourceKind, source, key), age };
   return { facts, note, files, row, ageLabel };
 };
 
 // Each day folder of the archive, aged by its day. A folder whose name is not a day is no unit.
 export const archiveUnits = (kbRoot: string, folders: ReadonlyArray<{ readonly name: string; readonly files: ReadonlyArray<string> }>): ReadonlyArray<PruneUnit> =>
   folders.flatMap(({ name, files }) => {
-    const day = DAY_FOLDER.exec(name)?.[1];
-    if (day === undefined || !isDay(day)) return [];
+    const day = DAY_FOLDER.exec(name)?.[1] ?? '';
+    if (!isDay(day)) return [];
     return [unitOf('archive', '_archive', name, relativeTo(kbRoot, `${kbRoot}/_archive/${name}`), files, day, 'moved aside on')];
   });
 

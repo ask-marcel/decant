@@ -14,7 +14,7 @@ describe('what a prune does with one unit', () => {
   const unit = { key: keepKey('mailbox', 'Mailbox', 'a3f9c1e0d2') };
 
   it('a unit whose age moment is before the limit day is pruned, one on the limit day or after is young', () => {
-    expect(judge({ ...unit, age: '2026-11-24T23:59:59Z' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'prune' });
+    expect(judge({ ...unit, age: '2026-11-24T23:59:59Z' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'prune', age: '2026-11-24T23:59:59Z' });
     expect(judge({ ...unit, age: '2026-11-25T00:00:00Z' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'young' });
   });
 
@@ -54,5 +54,21 @@ describe('reading a keep list', () => {
   it('a line with fewer than three fields is refused with its number', () => {
     expect(parseKeepList('mailbox Mailbox a3f9c1e0d2\n\nmailbox a3f9c1e0d2\n')).toEqual({ ok: false, error: { kind: 'bad-line', line: 3 } });
     expect(parseKeepList('todo\tMy Tasks\n')).toEqual({ ok: false, error: { kind: 'bad-line', line: 1 } });
+  });
+});
+
+describe('the cases a keep list and a live unit can also be', () => {
+  it('a live unit with no last activity is young', () => {
+    expect(judge({ key: 'k', live: 'not completed' }, '2026-11-25', new Set())).toEqual({ kind: 'young' });
+  });
+
+  it('a line with more spaces between its words still names its three fields, and a line with spaces after it too', () => {
+    expect(parseKeepList('todo   My  Tasks   AAMkADg=   \n')).toEqual({ ok: true, value: new Set(['todo\tMy Tasks\tAAMkADg=']) });
+  });
+
+  it('a line with one or two words, or a tab line with an empty field, is refused', () => {
+    expect(parseKeepList('mailbox\n')).toEqual({ ok: false, error: { kind: 'bad-line', line: 1 } });
+    expect(parseKeepList('todo\t\tAAMkADg=\n')).toEqual({ ok: false, error: { kind: 'bad-line', line: 1 } });
+    expect(parseKeepList('todo\tTasks\t\n')).toEqual({ ok: false, error: { kind: 'bad-line', line: 1 } });
   });
 });

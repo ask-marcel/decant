@@ -31,8 +31,7 @@ const factsOf = (state: MailboxState, threadId: string, record: ThreadRecord, ke
   const key = keepKey('mailbox', 'Mailbox', threadId);
   if (record.messages === undefined || state.pending.includes(threadId)) return { key, unknown: 'state not known' };
   const age = record.lastMessage.length > 0 ? { age: record.lastMessage, activity: record.lastMessage } : {};
-  const live = liveReason(record.messages, keepFolders);
-  return live === undefined ? { key, ...age } : { key, ...age, live };
+  return { key, ...age, live: liveReason(record.messages, keepFolders) };
 };
 
 // The row of a pruned thread: the note before the delete, and no time, since no change at the source
@@ -68,9 +67,9 @@ export const unusedPictures = (left: MailboxState, pruned: ReadonlyArray<ThreadR
 // The state without the pruned threads, the conversations that fed them, and the stored records of
 // their files.
 export const withoutThreads = (state: MailboxState, threadIds: ReadonlyArray<string>): MailboxState =>
-  threadIds.reduce((carried, threadId) => {
-    const record = carried.threads[threadId];
-    if (record === undefined) return carried;
-    const gone = withoutThread(carried, threadId);
-    return { ...gone, ...storesWithout(gone, filesOf(record)) };
-  }, state);
+  Object.entries(state.threads)
+    .filter(([threadId]) => threadIds.includes(threadId))
+    .reduce((carried, [threadId, record]) => {
+      const gone = withoutThread(carried, threadId);
+      return { ...gone, ...storesWithout(gone, filesOf(record)) };
+    }, state);
