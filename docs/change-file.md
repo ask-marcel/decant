@@ -125,13 +125,15 @@ A row has these fields only when its source writes them. A caller reads a missin
 | Field | Sources | Value |
 |---|---|---|
 | `thread_id` | mailbox, group | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
-| `new_message_ids` | mailbox and group, thread row; chats | The ids of the new messages. |
-| `removed_message_ids` | mailbox and group, thread row; chats | The ids of the messages that are gone. |
-| `edited_message_ids` | chats | The ids of the messages that a person edited. |
+| `new_message_ids` | mailbox and group, thread row; chats; team | The ids of the new messages. |
+| `removed_message_ids` | mailbox and group, thread row; chats; team | The ids of the messages that are gone. |
+| `edited_message_ids` | chats, team | The ids of the messages that a person edited. |
 | `message_id` | mailbox, mail row | The Graph id of the mail in its folder now. |
 | `folder` | mailbox | Thread row: the mail folder of the newest message of the thread. Mail row: the mail folder of the mail now. |
 | `previous_folder` | mailbox | Thread row: the mail folder of the newest message before this run, when it changed, else `null`. Mail row: the mail folder of the mail before the move. |
 | `group_id` | group | The Graph id of the group. |
+| `team_id` | team | The Graph id of the team. |
+| `channel_id` | team | The Graph id of the channel of the post. |
 | `chat_id` | chats | The id of the Teams chat. |
 | `day` | chats | The day of the note, `YYYY-MM-DD`, in the time zone of the knowledge base. |
 
@@ -248,6 +250,39 @@ The chats give one row for each note of a chat and a day that a run writes or re
 - The first run after the upgrade writes no day again. A day that decant wrote before has no marks of
   its messages. The next write of such a day gives `updated` with `what: ["content"]` and no ids, one
   time. After that, the rows have the ids.
+
+## The rows of the Teams channels
+
+A team gives one row for each root post of a channel that a run writes or removes. The note of a post
+holds the post and all its replies.
+
+- `source` is the name of the team. `key` is the Graph id of the root post. No reply and no edit
+  changes it. The front matter of the note has `team_id`, `channel_id`, `post_id` and `reply_ids`.
+- `path` is the note of the post, for example `Teams/<team>/<channel>/2026-09-10/<title>.md`.
+  `previous_path` is the note before the run, when a new title moved the note.
+- `added`: a post that is new in `kb/`. `what` is `["new_message"]`. `new_message_ids` holds the post
+  and its replies that are not deleted.
+- `updated`: `what` holds `reply`, `content` and `removed_message`, as they apply. `reply` is a new
+  reply, in `new_message_ids`. `content` is a message whose text a person edited (Graph changed its
+  `lastEditedDateTime`), in `edited_message_ids`. `removed_message` is a reply that a person deleted,
+  in `removed_message_ids`.
+- `removed`: the root post was deleted in Teams. `removed_message_ids` holds the post and its replies
+  that were not deleted before.
+- `who`: `me` when you wrote each new and each edited message, `other` when a different person wrote
+  one or more of them. Else `unknown`: Graph does not tell who deleted a message. decant compares the
+  writer of a message with the id of the signed-in user.
+- `when`: the newest `lastModifiedDateTime` of the messages that changed. For `added` and `removed`,
+  the `lastModifiedDateTime` of the post.
+- `archive_path`: decant moves the earlier note of a post to `kb/_archive/` before each write.
+- No row: a post that decant writes again with no new, edited or deleted message, for example after
+  a reaction.
+- decant reads the delta of each channel with the replies of each post (`expand: replies`). Graph
+  gives a post again when its `lastModifiedDateTime` changes: a new reply changes it. When an edit
+  or a delete of a reply does not change it, decant sees that change with the next change of the post.
+- The first run after the upgrade reads each channel again from the start, one time, because a cursor
+  from before does not give the replies. It writes no post again that did not change, and it keeps
+  the marks of the messages of each post. A post written before the marks gives `updated` with
+  `what: ["content"]` and no ids, one time.
 
 ## The rows of the calendar, To Do and Planner
 

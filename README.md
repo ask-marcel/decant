@@ -167,9 +167,10 @@ if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
 
 A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
-number. The mailbox, the group inboxes, the Teams chats, the calendar, the To Do lists, the Planner
-plans and the files of the libraries (SharePoint sites, OneDrive, Loop workspaces) give rows. The
-fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
+number. The mailbox, the group inboxes, the Teams channels, the Teams chats, the calendar, the To Do
+lists, the Planner plans and the files of the libraries (SharePoint sites, OneDrive, Loop
+workspaces) give rows. The fields, their values and the rule of the stamp are in
+[docs/change-file.md](docs/change-file.md).
 
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
@@ -180,7 +181,8 @@ an importance, a read, or an edited draft. It also gives a row for each mail tha
 different folder, with the `Message-ID` of the mail as its key. `decant get "<key>"` writes the
 thread of that mail. A group inbox gives the same thread rows, with the id of the group, and with no
 folder. The Teams chats give a row for each note of a chat and a day: a new message, an edited
-message, or a deleted message.
+message, or a deleted message. A Teams channel gives a row for each post: a new reply, an edited
+message, a deleted reply, or a deleted post.
 
 ### Get one file or one mail conversation
 
@@ -1422,6 +1424,11 @@ subject: Venue for the offsite
 author: Jane Doe
 created: "2026-09-10T08:00:00Z"
 last_modified: "2026-09-10T09:30:00Z"
+team_id: team-1
+channel_id: "19:abc@thread.tacv2"
+post_id: "1757491200000"
+reply_ids:
+  - "1757493000000"
 synced_at: "2026-09-11T14:00:00Z"
 ---
 
@@ -1451,7 +1458,13 @@ its first line.
 The `_index.md` file of each channel lists the posts, with the latest activity at the top. Each line
 shows the day of that activity, the title as a link, and the author.
 
-Each channel keeps a delta cursor of its own, so a re-run asks Graph only for what changed. The
+`post_id` and `reply_ids` are the ids that the rows of the change file name. `reply_ids` lists the
+replies that a reader sees, oldest first, and leaves out a deleted reply.
+
+Each channel keeps a delta cursor of its own, so a re-run asks Graph only for what changed. The delta
+holds the replies of each post. The first run after an upgrade from a version that read the delta
+without the replies reads each channel again from the start, one time. It writes no post that did
+not change. The
 cursor moves only once every post the delta reported has landed: a post that would not render is
 named in the report, and the channel re-reads its delta next run to try it again, skipping by
 `lastModifiedDateTime` everything that already landed.
