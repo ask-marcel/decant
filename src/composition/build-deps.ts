@@ -1,5 +1,5 @@
 import { tmpdir } from 'node:os';
-import { buildDeps as buildMarcelDeps, commands } from 'ask-marcel-office-cli';
+import { commands, createLocalFileReader, createReadClient } from '@ask-marcel/office-read';
 import type { SiteRef } from '../domain/site-state.ts';
 import { createSystemClock } from '../infra/clock-system.ts';
 import type { MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
@@ -116,13 +116,14 @@ const withChildConversion = (registry: Readonly<Partial<Record<string, MarcelCom
   return local === undefined ? registry : { ...registry, 'convert-local-file-to-markdown': { ...local, executeLocal: async (_fs, params) => child.path(params) } };
 };
 
-// `interactive: false` keeps a lapsed sign-in from opening a browser mid-run: the call fails with
-// an auth error the run reports, which is what a scheduled `update` needs.
-const realApi = (interactive: boolean, child: ChildConversion): MarcelApi => {
-  const marcel = buildMarcelDeps({ interactive });
+// The token comes from the sign-in of `ask-marcel-office-auth login`, through its token helper.
+// decant gives the library no `interactive`, so the library decides: the helper can open a browser
+// only when standard input is a terminal. With no terminal, as in a scheduled `update`, a lapsed
+// sign-in fails with an auth error the run reports.
+const realApi = (child: ChildConversion): MarcelApi => {
   const status = createStderrStatus();
   const registry = withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child);
-  return { graph: marcel.graph, fs: marcel.fs, commands: registry, notify: status, convertBytes: child.bytes };
+  return { graph: createReadClient(), fs: createLocalFileReader(), commands: registry, notify: status, convertBytes: child.bytes };
 };
 
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
@@ -238,7 +239,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
   const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() });
-  const api = realApi(config.interactive, child);
+  const api = realApi(child);
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));

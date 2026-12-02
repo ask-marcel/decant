@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commands, createBunFileSystem } from 'ask-marcel-office-cli';
+import { commands, createLocalFileReader } from '@ask-marcel/office-read';
 import type { ChildProcess, SpawnChild } from './convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from './convert-in-child.ts';
 
@@ -99,7 +99,7 @@ describe('converting a file in a child process with a time limit', () => {
     const converted = await convert.bytes(CSV, 'Budget.csv', { includeMetadata: 'true' });
     const path = join(own, 'Budget.csv');
     await Bun.write(path, CSV);
-    const inProcess = await commands['convert-local-file-to-markdown']?.executeLocal?.(createBunFileSystem(), { path, includeMetadata: 'true' });
+    const inProcess = await commands['convert-local-file-to-markdown']?.executeLocal?.(createLocalFileReader(), { path, includeMetadata: 'true' });
     rmSync(own, { recursive: true, force: true });
 
     expect(converted).toEqual(JSON.parse(JSON.stringify(inProcess)));

@@ -21,14 +21,16 @@ per page), the **lists of your SharePoint sites** (one markdown table per list),
 your **Teams chats** (one markdown file for each chat and day, with the files and the pictures of
 its messages beside it).
 
-Graph access goes through [`ask-marcel-office-cli`](https://www.npmjs.com/package/ask-marcel-office-cli)
-used as a library, which owns authentication, paging and document conversion. See
+Graph access goes through [`@ask-marcel/office-read`](https://github.com/ask-marcel/ask-marcel-office-cli/tree/main/read)
+1.0.0 (the library of `ask-marcel-office-cli` 3.0), used as a library, which owns paging and
+document conversion. These packages are not on npm yet, so the repo holds their tarballs in
+`vendor/` (the build of 2 December 2026). The sign-in is in `@ask-marcel/office-auth`. See
 [docs/marcel-library-map.md](docs/marcel-library-map.md).
 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.2 or newer
-- A Microsoft 365 account. If you are not signed in, `decant` opens a browser where you sign in
+- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` (package `@ask-marcel/office-auth`, also in `ask-marcel-office-cli` 3.0). Run `ask-marcel-office-auth login` one time before the first run. When `decant` runs in a terminal and the sign-in lapsed, the sign-in command can open a browser where you sign in again
 
 ## Install
 
@@ -1262,7 +1264,7 @@ Three options, see below.
 > The second one.
 ```
 
-The thread under the front matter is rendered by `ask-marcel-office-cli` itself, the way a mail
+The thread under the front matter is rendered by the library itself, the way a mail
 message is: the Teams HTML converted, @mentions flattened to their names, attachment placeholders
 resolved to links, each reply quoted beneath the post oldest first, with `_(edited)_`,
 `_message deleted_` and `_reactions: 👍 2_` markers where they apply. A picture pasted into a post

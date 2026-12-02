@@ -1,6 +1,7 @@
 # Request: three changes to the Teams chat commands of the library
 
-**Package:** `ask-marcel-office-cli` 2.8.0
+**Package:** `ask-marcel-office-cli` 2.8.0. The three requests are still open in
+`@ask-marcel/office-read` 1.0.0 (the library of 3.0, build of 2 December 2026).
 **Category:** chats
 **Kind:** two missing options and one description. Nothing is broken.
 
