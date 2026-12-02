@@ -131,6 +131,7 @@ Params are listed with their canonical keys; `?` marks optional.
 | Command | Params | Ok-value |
 |---|---|---|
 | `search-all-accessible-sites` | `query?`, `countFiles?` | `{ value: site[], count, truncated?, ...counters }` |
+| `search-all-files` | `query`, `top?` (1 to 5000, default 100) | `{ value: driveItem[], count, truncated?: true, note? }`. decant gives `top: '5000'` to the `filetype:pod` search (Loop workspaces) and to the search by name. When the index has more files than the answer, `truncated` is `true`: decant uses the files found and writes a warn line (`workspaces.truncated` or `files.truncated`, with the count found) |
 | `get-sharepoint-site-by-path` | `hostname`, `path` | one `site` |
 | `list-sharepoint-site-drives` | `siteId`, OData minus `skip` | `{ value: drive[] }` |
 | `get-drive-root-item` | `driveId`, `select?`, `expand?` | one `driveItem` |
