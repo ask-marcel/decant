@@ -1,3 +1,5 @@
+import { prunedAway } from '../domain/prune-mark.ts';
+import { agesOf, planAge, prunedPlanTask } from '../domain/prune-tasks.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
@@ -39,6 +41,14 @@ import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 
 export const PLAN_STATE_FILE = '.sync-state.json';
+
+// Planner is read whole each run, so a task a prune deleted is listed again each run: one the state
+// does not hold that a prune would delete now stays out. A task opened again comes back.
+const prunedOut = (state: PlanState, tasks: ReadonlyArray<PlanTask>): ReadonlyArray<PlanTask> =>
+  tasks.filter((task) => {
+    const moment = prunedPlanTask(task);
+    return state.tasks[task.id] !== undefined || !prunedAway(state.prunedBefore, moment.age, moment.live);
+  });
 
 export const BOARD_FILE = '_board.md';
 
@@ -383,8 +393,9 @@ export const createSyncPlan =
     // A plan renamed reads its state where its files are, and places every task under the new title.
     const { roots, former } = where.value;
     const state: PlanState = { ...(await loadState(deps, former ?? roots, where.value.recorded)), version: PLAN_STATE_VERSION };
-    const plan = await listed(deps, input.plan);
-    if (!plan.ok) return plan;
+    const read = await listed(deps, input.plan);
+    if (!read.ok) return read;
+    const plan = { ...read, value: { ...read.value, tasks: prunedOut(state, read.value.tasks) } };
     const labels = await labelNamesOf(deps, input.plan);
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, state, deps.pathBudget);
@@ -400,7 +411,8 @@ export const createSyncPlan =
     const gone = goneTasks(state, plan.value.tasks);
     const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, input, entry))));
     // A task the plan no longer holds leaves the ledger too: given up on, it would be named in every report.
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(plan.value.tasks.map((task) => task.id))) } };
+    // The age of each task listed, written or not, so a prune can tell when a done task was completed.
+    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(plan.value.tasks.map((task) => task.id))), ages: agesOf(plan.value.tasks, planAge) } };
     // A task whose details failed this run still has its card, and the board is drawn again with it; a
     // plan that moved draws it in its new folder.
     if (boardOwed(work.length + gone.length + opening.summary.failed, state, former)) await writeBoard(deps, input, roots, entries, plan.value.buckets, names);
