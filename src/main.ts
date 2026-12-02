@@ -1,12 +1,18 @@
 #!/usr/bin/env bun
 import { resolve } from 'node:path';
 import { buildDeps } from './composition/build-deps.ts';
-import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_STOPPED, exitCodeOf } from './composition/exit-code.ts';
+import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_LOCKED, EXIT_STOPPED, exitCodeOf } from './composition/exit-code.ts';
 import { readKeptConfig } from './composition/kept-zone.ts';
-import { asksAPerson, parseOptions, USAGE } from './composition/options.ts';
+import type { Config } from './composition/config.ts';
+import { asksAPerson, lockCommand, parseOptions, USAGE } from './composition/options.ts';
+import type { Options } from './composition/options.ts';
+import { LOCK_FILE } from './domain/store-lock.ts';
 import { formatError } from './domain/utilities/format-error.ts';
+import { createSystemClock } from './infra/clock-system.ts';
 import { createBunFiles } from './infra/files-bun.ts';
+import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { printLine } from './infra/output.ts';
+import { createHoldStore } from './use-cases/hold-store.ts';
 
 const MB = 1024 * 1024;
 
@@ -40,6 +46,18 @@ const run = async (): Promise<number> => {
     printLine(config.rootRefusal);
     return EXIT_BAD_OPTIONS;
   }
+  const command = lockCommand(options.value);
+  if (command === undefined) return work(options, config);
+  // One decant process on one knowledge base: a run that writes holds it until its end.
+  const hold = createHoldStore({ lock: createLockFileAt(`${config.kbRoot}/${LOCK_FILE}`), alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot: config.kbRoot });
+  const held = await hold(command, async () => work(options, config));
+  if (held.ok) return held.value;
+  printLine(held.error.message);
+  return held.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
+};
+
+// Takes the parsed options as `run` holds them, so the lines below read as they did before the lock.
+const work = async (options: { readonly value: Options }, config: Config): Promise<number> => {
   const deps = buildDeps(config);
   // One thing fetched: the path of its note is the whole answer, alone on stdout for a caller to read.
   if (options.value.command === 'get' && options.value.target !== undefined) {
