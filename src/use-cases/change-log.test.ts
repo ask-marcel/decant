@@ -161,6 +161,25 @@ describe('the file naming each item a run changed, written as the run goes', () 
     ]);
   });
 
+  it('a row of a group inbox names its group, and a row of a chat names its chat, its day and the messages edited', async () => {
+    const group: Change = { sourceKind: 'group', source: 'Budget (group inbox)', key: 't1', kind: 'updated', what: ['new_message'], who: 'other', threadId: 't1', groupId: 'g1' };
+    const chat: Change = {
+      ...{ sourceKind: 'chats', source: 'Chats', key: '19:a@thread.v2/2026-11-13', kind: 'updated', what: ['content'], who: 'me' },
+      ...{ chatId: '19:a@thread.v2', day: '2026-11-13', editedMessageIds: ['m1'] },
+    };
+    const { log, appended } = open();
+    await log.record([group, chat]);
+    const common = { run: STARTED, when: null, path: null, previous_path: null, archive_path: null };
+    expect(linesOf(appended)).toEqual([
+      { ...common, source_kind: 'group', source: 'Budget (group inbox)', key: 't1', kind: 'updated', what: ['new_message'], who: 'other', thread_id: 't1', group_id: 'g1' },
+      {
+        ...common,
+        ...{ source_kind: 'chats', source: 'Chats', key: '19:a@thread.v2/2026-11-13', kind: 'updated', what: ['content'], who: 'me' },
+        ...{ chat_id: '19:a@thread.v2', day: '2026-11-13', edited_message_ids: ['m1'] },
+      },
+    ]);
+  });
+
   it('a run in which no source recorded a row writes no file and closes with nothing', async () => {
     const { log, appended } = open();
     expect(await log.record([])).toEqual(ok(undefined));

@@ -47,6 +47,10 @@ export type Change = {
   readonly previousFolder?: string | null;
   // The Graph id of the group of a group inbox.
   readonly groupId?: string;
+  // The id of a Teams chat, and the day of its note.
+  readonly chatId?: string;
+  readonly day?: string;
+  readonly editedMessageIds?: ReadonlyArray<string>;
 };
 
 export const RUNS_FOLDER = '_runs';
@@ -77,6 +81,9 @@ const SPECIFIC: ReadonlyArray<readonly [keyof Change, string]> = [
   ['folder', 'folder'],
   ['previousFolder', 'previous_folder'],
   ['groupId', 'group_id'],
+  ['chatId', 'chat_id'],
+  ['day', 'day'],
+  ['editedMessageIds', 'edited_message_ids'],
 ];
 
 // One line of the change file: the common fields always, null when absent, then the fields of the

@@ -2,7 +2,7 @@ import type { ChatKind } from '../domain/chat.ts';
 import { renderDayNote } from '../domain/chat-document.ts';
 import type { DayMessages, FileLine, NotedMessage, PictureLink } from '../domain/chat-document.ts';
 import type { ChatFile, ChatMessage } from '../domain/chat-message.ts';
-import { dayHash } from '../domain/chat-state.ts';
+import { dayHash, dayIds } from '../domain/chat-state.ts';
 import type { DayRecord } from '../domain/chat-state.ts';
 import { extensionOf } from '../domain/conversion-plan.ts';
 import { safeSegment } from '../domain/kb-path.ts';
@@ -53,7 +53,8 @@ export type DayPlace = {
 };
 
 // What filing a day came to. No record means the note itself did not land, and the day is as it was.
-export type DayDone = { readonly record?: DayRecord; readonly failed: ReadonlyArray<ReportEntry>; readonly skipped: ReadonlyArray<ReportEntry> };
+// `archived` is where the note before went under the archive.
+export type DayDone = { readonly record?: DayRecord; readonly failed: ReadonlyArray<ReportEntry>; readonly skipped: ReadonlyArray<ReportEntry>; readonly archived?: string };
 
 const SOURCE_NAME = 'Chats';
 const LINKED_FOLDER = '_linked';
@@ -183,19 +184,22 @@ const writeRefused = async (deps: ChatDayDeps, file: string, document: string): 
   return written.ok ? undefined : written.error.message;
 };
 
+// What writing the note came to: why it did not land, or where the note before went when it did.
+type NoteWritten = { readonly refused: string } | { readonly refused?: undefined; readonly archived?: string };
+
 // The note as it was goes aside first, under the day of the run, and comes back when the write fails.
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
-// the day waits. Answers why the note did not land, or nothing when it did.
-const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<string | undefined> => {
+// the day waits.
+const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<NoteWritten> => {
   const aside = await setAside(deps, before === undefined ? [] : [before.file]);
   for (const missed of aside.failed) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });
   const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, document));
   if (refused === undefined) {
     await letGo(deps, aside);
-    return undefined;
+    return { archived: aside.moved[0]?.to };
   }
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
-  return refused;
+  return { refused };
 };
 
 // What the day held before and holds no more goes under the archive, those still on disk. What sits
@@ -228,8 +232,8 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const unresolved = resolved.flatMap((one) => (one.reason === undefined ? [] : [{ path: one.file.name, reason: one.reason }]));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
   const failed = inDay(place, day.day, [...unresolved, ...pulled.tally.failed, ...unsaved]);
-  const refused = await writeNote(deps, file, before, document);
-  if (refused !== undefined) return { failed: [...failed, { path: `${place.name}/${day.day}`, reason: refused }], skipped: [] };
+  const written = await writeNote(deps, file, before, document);
+  if (written.refused !== undefined) return { failed: [...failed, { path: `${place.name}/${day.day}`, reason: written.refused }], skipped: [] };
   const saved = pictures.flatMap((one) => one.paths.filter((path): path is string => path !== undefined));
   const now = [...pulled.tally.paths, ...pulled.cards, ...saved];
   // A file the source could not place this time may be one the day pulled before: nothing under the
@@ -244,6 +248,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     held: [...new Set([...now, ...kept])],
     links: waiting ? { ...before?.links, ...pulled.tally.names } : pulled.tally.names,
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
+    ids: dayIds(day.messages),
   };
-  return { record, failed, skipped: inDay(place, day.day, pulled.tally.skipped) };
+  return { record, failed, skipped: inDay(place, day.day, pulled.tally.skipped), archived: written.archived };
 };
