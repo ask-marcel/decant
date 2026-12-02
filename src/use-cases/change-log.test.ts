@@ -180,6 +180,27 @@ describe('the file naming each item a run changed, written as the run goes', () 
     ]);
   });
 
+  it('a row of a team names its team and its channel', async () => {
+    const posted: Change = {
+      sourceKind: 'team',
+      source: 'Northwind Leadership',
+      key: 'p1',
+      kind: 'updated',
+      what: ['reply'],
+      who: 'other',
+      teamId: 'team-1',
+      channelId: '19:gen@thread.tacv2',
+    };
+    const { log, appended } = open();
+    await log.record([posted]);
+    expect(linesOf(appended)).toEqual([
+      {
+        ...{ run: STARTED, source_kind: 'team', source: 'Northwind Leadership', key: 'p1', kind: 'updated', what: ['reply'], who: 'other' },
+        ...{ when: null, path: null, previous_path: null, archive_path: null, team_id: 'team-1', channel_id: '19:gen@thread.tacv2' },
+      },
+    ]);
+  });
+
   it('a run in which no source recorded a row writes no file and closes with nothing', async () => {
     const { log, appended } = open();
     expect(await log.record([])).toEqual(ok(undefined));

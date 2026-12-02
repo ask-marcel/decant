@@ -4,7 +4,10 @@ import { INDEX_FILE } from '../domain/index-page.ts';
 import { postTitle } from '../domain/channel-post.ts';
 import { safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import type { Change } from '../domain/change-row.ts';
+import { postRemoved, postWritten } from '../domain/channel-changes.ts';
+import type { PostOf } from '../domain/channel-changes.ts';
 import {
   TEAM_STATE_VERSION,
   channelWork,
@@ -13,7 +16,9 @@ import {
   planPostFiles,
   serializeTeamState,
   teamRootName,
+  messageMarks,
   withChannelCursor,
+  withMarks,
   withPost,
   withoutPost,
 } from '../domain/team-state.ts';
@@ -31,7 +36,9 @@ import { writeReport } from './sync-site.ts';
 import { clearAttempt, forgetAttempts, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
 import { withGaveUp } from '../domain/report.ts';
-import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 export const TEAM_STATE_FILE = '.sync-state.json';
@@ -62,6 +69,8 @@ export type SyncTeamInput = {
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly since?: string;
+  // Where the rows of the posts this run writes go, before the state save that holds them.
+  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncTeam = (input: SyncTeamInput) => Promise<Result<SourceRun, StepError>>;
@@ -95,7 +104,12 @@ const loadState = async (deps: SyncTeamDeps, path: string, team: TeamSummary): P
   return emptyTeamState(team.id, team.name);
 };
 
-type Done = { readonly apply: (state: TeamState) => TeamState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = {
+  readonly apply: (state: TeamState) => TeamState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly changes?: ReadonlyArray<Change>;
+};
 
 // Named for the report as `<channel>/<title>`: a post is found by its channel first, and a title
 // alone would leave two channels' posts indistinguishable in one list.
@@ -111,6 +125,8 @@ const setAsideBefore = async (deps: SyncTeamDeps, before: PostRecord | undefined
 
 type ChannelContext = { readonly deps: SyncTeamDeps; readonly input: SyncTeamInput; readonly channel: ChannelSummary; readonly roots: Roots };
 
+const postOf = (context: ChannelContext): PostOf => ({ teamId: context.input.team.id, team: context.input.team.name, channelId: context.channel.id, kbRoot: context.deps.kbRoot });
+
 const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
 
 // A write that did not happen: the version before goes back where it was, and the post is tried
@@ -122,6 +138,22 @@ const notPosted = async (context: ChannelContext, state: TeamState, post: Channe
   // Out of tries now: named under its own heading, not as a failure the next run will try again.
   const notes = isGivenUp(attempt, post.lastModified) ? {} : { failed: [{ path: reportName(channel, title), reason }] };
   return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, post.id, attempt) }), counted: { failed: 1 }, notes };
+};
+
+type Landed = { readonly post: ChannelPost; readonly file: string; readonly title: string; readonly before: PostRecord | undefined; readonly archived: string | undefined };
+
+// A post whose note landed: its record, with the marks of its messages, and its row.
+const posted = (context: ChannelContext, landed: Landed): Done => {
+  const { post, file, title, before, archived } = landed;
+  const { channel } = context;
+  const record: PostRecord = { file, lastModified: post.lastModified, title, from: post.author, ...(post.messages === undefined ? {} : { messages: messageMarks(post.messages) }) };
+  const change = postWritten({ of: postOf(context), post, before, after: record, archived });
+  return {
+    apply: (carried) => ({ ...withPost(carried, channel.id, channel.name, post.id, record), retry: clearAttempt(carried.retry, post.id) }),
+    counted: { converted: 1 },
+    notes: {},
+    changes: change === undefined ? [] : [change],
+  };
 };
 
 // A version before that would not move aside, held open most often, would be lost to a write at its
@@ -157,21 +189,24 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   }
   // Landed: a file of the version before that would not move is no longer the post's.
   await letGo(deps, aside);
-  const record: PostRecord = { file, lastModified: post.lastModified, title, from: post.author };
-  return {
-    apply: (carried) => ({ ...withPost(carried, channel.id, channel.name, post.id, record), retry: clearAttempt(carried.retry, post.id) }),
-    counted: { converted: 1 },
-    notes: {},
-  };
+  return posted(context, { post, file, title, before, archived: aside.moved[0]?.to });
 };
 
-const archiveGone = async (context: ChannelContext, gone: { readonly id: string; readonly record: PostRecord }): Promise<Done> => {
+// A post deleted in Teams goes under the archive and gives its row, at the time Graph deleted it.
+const archiveGone = async (
+  context: ChannelContext,
+  gone: { readonly id: string; readonly record: PostRecord },
+  when: string | undefined
+): Promise<Done & { readonly changes: ReadonlyArray<Change> }> => {
   const { deps, channel } = context;
-  for (const missed of await putAside(deps, [gone.record.file])) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
+  const aside = await setAside(deps, [gone.record.file]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
   return {
     apply: (carried) => withoutPost(carried, channel.id, gone.id),
     counted: { archived: 1 },
     notes: { archived: [{ path: reportName(channel, gone.record.title), reason: 'deleted in Teams' }] },
+    changes: [postRemoved(postOf(context), gone.id, gone.record, aside.moved[0]?.to, when)],
   };
 };
 
@@ -235,6 +270,13 @@ const writePosts = async (context: ChannelContext, carried: Progressing, planned
   let progressing = carried;
   for (let at = 0; at < planned.length; at += context.input.concurrency) {
     const results = await writeWindow(context, progressing.state, planned.slice(at, at + context.input.concurrency));
+    // The rows first: a row on disk with no state is given again by the next run, a state with no row
+    // never is.
+    const recorded = await recordRows(
+      context.input.recordChanges,
+      results.flatMap((done) => done.changes ?? [])
+    );
+    if (!recorded.ok) return err(recorded.error);
     progressing = fold(progressing, results);
     const saved = await save(context.deps, context.input, progressing.state);
     if (!saved.ok) return saved;
@@ -256,10 +298,14 @@ const cursorAfter = (before: Progressing, after: Progressing, deltaLink: string 
 // post already filed is left as it is.
 const postsFor = async (deps: SyncTeamDeps, input: SyncTeamInput, channel: ChannelSummary, known: ChannelState | undefined): Promise<Result<PostsDelta, TeamReaderError>> => {
   const drained = await deps.reader.postsDelta(input.team.id, channel.id, known?.deltaLink, input.since);
-  if (!drained.ok || !widens(known?.since, input.since)) return drained;
+  if (!drained.ok || !(widens(known?.since, input.since) || withoutReplies(known))) return drained;
   const whole = await deps.reader.postsDelta(input.team.id, channel.id, undefined, input.since);
   return whole.ok ? ok({ ...whole.value, posts: latestById([...drained.value.posts, ...whole.value.posts]) }) : whole;
 };
+
+// A cursor from before the rows was taken without the replies of each post, and every page it reads
+// on lacks them too: the channel is read again from the start one time, with them.
+const withoutReplies = (known: ChannelState | undefined): boolean => known?.deltaLink !== undefined && known.replies !== true;
 
 // The channel as a reader scans it, made from what the run holds. A page that will not write is logged
 // and leaves the run standing: the posts themselves already landed.
@@ -290,8 +336,14 @@ const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Pr
   const written = await writePosts(context, carried, planPostFiles(context.roots.root, work.write, carried.state, channel.id, context.deps.pathBudget, context.deps.timezone));
   deps.progress.done();
   if (!written.ok) return written;
-  const gone = await Promise.all(work.archive.map((entry) => archiveGone(context, entry)));
-  const done = forgetting(fold(written.value, gone), delta.value.posts);
+  const gone = await Promise.all(work.archive.map((entry) => archiveGone(context, entry, delta.value.posts.find((post) => post.id === entry.id)?.lastModified)));
+  const goneRows = await recordRows(
+    input.recordChanges,
+    gone.flatMap((done) => done.changes)
+  );
+  if (!goneRows.ok) return err(goneRows.error);
+  const folded = forgetting(fold(written.value, gone), delta.value.posts);
+  const done = { ...folded, state: withMarks(folded.state, channel.id, delta.value.posts) };
   await writeIndex(context, done.state);
   return ok({ ...done, state: withChannelCursor(done.state, channel.id, channel.name, cursorAfter(carried, done, delta.value.deltaLink), input.since) });
 };
