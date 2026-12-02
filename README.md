@@ -118,11 +118,13 @@ The exit code tells a script how the run ended:
 | 2 | decant did not accept the options. |
 | 4 | Another decant process uses the same knowledge base. decant did nothing. |
 
+`decant prune` uses the same codes: 3 when a file stays (it is in `kb/.sync-aside.json`).
+
 A script that copies the knowledge base after each run (a backup, or a commit to git) can continue
 after 0 and after 3.
 
 Only one decant process at a time writes to one knowledge base. Each run that writes (`update`, a
-named run, a sync from the picker, `get`) makes the file `kb/.decant.lock` at its start. The file
+named run, a sync from the picker, `get`, `prune`) makes the file `kb/.decant.lock` at its start. The file
 holds the process id, the start time and the command. The run deletes the file at its end, also
 after an error. A second run on the same knowledge base stops at once with exit code 4. Its message
 gives the process id, the command and the start time of the first run. A dry run makes no lock
@@ -296,7 +298,8 @@ from 0 to 36500. Each other value stops the run with exit code 2.
   day.
 - One run cannot have `--since` and `--since-days` together. The run stops with exit code 2.
 - A dry run uses the window and keeps nothing.
-- When the window moves forward, decant deletes nothing. What is already in `kb/` stays.
+- When the window moves forward, decant deletes nothing. What is already in `kb/` stays until a
+  prune deletes it (see Prune old notes).
 - A `kb/.decant.json` written before this option, with a day or `all`, stays valid.
 
 For the mailbox and for Teams channels, decant sends the day to Microsoft Graph. Thus a first run
@@ -314,6 +317,105 @@ of that thread then keeps the earlier mark until decant writes the thread again.
 A run that stops can leave a queue of library files for the next run. If the next run has a later
 day, decant removes from that queue each file that is not in `kb/` and that was last edited before
 the day. A return to the earlier day reads the library whole, and these files then come back.
+
+### Prune old notes
+
+A knowledge base that gets a sync each hour grows with no limit. A prune deletes the notes that
+stopped being live more than a number of days before the day of the run. Microsoft 365 keeps the
+source, so a deleted note can come back. A prune makes no call to Microsoft 365.
+
+```bash
+decant prune --older-than 30 --dry-run
+```
+
+```bash
+decant prune --older-than 30
+```
+
+```bash
+decant update --prune-older-than 30
+```
+
+- `decant prune --older-than <days>` does one prune.
+- `--prune-older-than <days>` on a sync keeps the number in `kb/.decant.json` (`"pruneDays"`). That
+  run and each later sync prune after the sync. A sync that stops (for example, the sign-in lapsed)
+  does no prune. `--prune-older-than off` removes the number.
+- `decant prune` with no `--older-than` uses the kept number. With no number at all, it stops with
+  exit code 2. There is no default number: with no number, decant deletes nothing.
+- The number of days is a whole number from 1 to 36500. decant counts the days in the time zone of
+  the knowledge base, as for `--since-days`.
+- `--dry-run` deletes nothing and writes nothing. It gives each unit that the prune deletes, and the
+  reason why each old unit stays.
+- `--prune-skip <kinds>` leaves out kinds of source, with commas: `mailbox`, `calendar`, `todo`,
+  `plan`, `site`, `loop`, `notebook`, `team`, `group`, `chats`, `archive` or `picked`.
+- `--prune-keep-folder <name>` keeps each thread that has a mail in this mail folder. Give the option
+  again for more folders. decant keeps these two options with the number.
+- `--prune-keep-list <file>` keeps each unit of the file. Write one unit on each line:
+  `<source_kind> <source> <key>`, the three fields of a row of the change file (see The change file).
+  Separate the fields with tabs, or with spaces when the key has no space. decant skips an empty line
+  and a line that starts with `#`. decant reads the file at each prune and does not keep it.
+
+A window that reaches further back than the prune number stops the run with exit code 2, because
+each sync would get back what the prune deletes. An example is `--since-days 14` with
+`--prune-older-than 7`. A day that you give with `--since` before the limit of a kept prune number
+also stops the run. A kept first day is not refused.
+
+**The rule.** A prune deletes a full unit or nothing of it. A unit is one note with its own files: a
+mail thread with its `_attachments/` and `_linked/` files, an event, a task, a day folder of
+`_archive/`, or an item of `Picked/`. A live unit stays. For a unit that is not live, the age counts
+from the last moment that it was live, never from its start. When decant cannot tell, the unit stays.
+
+| Unit | Live while | Age counts from |
+|---|---|---|
+| Mail thread | A mail has an open follow-up flag, a mail is an unsent draft, or a mail is in a keep folder | The last mail of the thread |
+| Single event, exception of a series | Its end is not before the limit day | Its end |
+| Recurring series | The rule has no end, or its last day is not before the limit day | The day after the last day of the rule |
+| To Do task, Planner task | It is not completed, or it repeats | The day that it was completed |
+| `_archive/<day>/` | (never) | The day of the folder |
+| `Picked/` item | (never) | The time that `decant get` wrote its files |
+| People, SharePoint lists | Always | Never pruned |
+
+A unit of the keep list stays. These units also stay, because decant cannot tell their age:
+
+- A thread written before decant kept the flags of its mails. It stays until a new mail comes.
+- A series whose rule ends after a number of occurrences.
+- An event or a task that no sync wrote since this version. Each sync of To Do and Planner keeps
+  the day of completion of each task. The calendar keeps the end of an event when it writes the event.
+
+**What a prune deletes for one unit.** The note and the files of its folder, its lines in
+`Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty. In
+`Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
+occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
+shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
+The next calendar sync writes the note of a series again when one of its exceptions was pruned.
+
+**The rows.** Each pruned unit gives one row with `"kind": "pruned"` in the change file. `decant
+prune` writes its own `kb/_runs/<stamp>/changes.jsonl` and prints the `changes:` line. A sync that
+prunes writes the rows after its own rows, in the same file.
+
+**No return with no cause.** Each state of the mailbox, the calendar, To Do and Planner keeps the
+limit day of its last prune (`"prunedBefore"`). When decant reads a source whole (a refused cursor, a
+lost cursor file, the 4,000-mail rule, To Do and Planner at each run), it does not write again a unit
+that the state does not hold and that a prune would delete now. A unit with a cause comes back in
+full, with an `added` row: a new reply in the thread, an open flag, a later end, a task opened again.
+A run that reaches further back than the cursors, with a day that you give by hand, removes the mark
+of the mailbox and the calendar, and gets the old units again.
+
+**A prune that stops.** The prune writes the rows first, then the state, then it deletes the files.
+The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
+the state was saved, the next prune deletes these files first. A file that decant cannot delete goes
+into `kb/.sync-aside.json`, the run ends with exit code 3, and the next run tries to delete it again.
+A second prune with the same number deletes nothing.
+
+The output gives one line for each source and one total line:
+
+```text
+Mailbox: 12 pruned, 3 kept by a rule, 4.2 MB freed
+prune: 20 pruned, 5 kept by a rule, 6.1 MB freed
+```
+
+A prune reads and deletes nothing outside the folder of the knowledge base. It does not follow a link
+or a junction out of that folder.
 
 ### Time zone
 
@@ -369,6 +471,11 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
 | `--keep-runs <days>` | Keep the change files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
+| `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
+| `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
+| `--prune-skip <kinds>` | Leave these kinds of source out of the prune, with commas, for example `site,notebook`. Kept with the number |
+| `--prune-keep-folder <name>` | Keep the threads of this mail folder; repeat for more folders. Kept with the number |
+| `--prune-keep-list <file>` | Keep each unit of this file, one `<source_kind> <source> <key>` on each line. Read at each prune |
 | `--since <day\|all>` | Reach back to this day (`2026-01-31`), or through everything, and keep it for every later run (see How far back) |
 | `--since-days <n>` | Reach back n days from the day of each run, and keep the number for every later run. A whole number from 0 to 36500, not with `--since` (see A window that moves) |
 | `--out <folder>` | Write the knowledge base to this folder (default `kb`). This option has priority over `KB_ROOT`. Use the same folder for each run, because the sync state is in that folder |
@@ -383,7 +490,8 @@ You can give many source flags in one command. decant syncs all the sources that
 
 ```
 kb/
-  .decant.json                      how far back the runs reach (a day, a number of days, or all), and the time zone
+  .decant.json                      how far back the runs reach (a day, a number of days, or all), the time zone,
+                                    and the prune number, if any (see Prune old notes)
   .decant.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
@@ -1676,6 +1784,10 @@ The section `## Could not be moved to the archive` of `kb/_sync-report.md` names
 stays in the list. It gives the cause and the day of the first failure, in the time zone of the kb.
 If decant cannot read a file when it writes the file in the list, the report tells you, and no run
 moves that file. You must then move the file to `_archive/`.
+
+A prune writes in the same list each file that it cannot delete, with `"action": "delete"`. At the
+start of each run, decant deletes such a file, but only if its checksum did not change. The report
+says that the next run deletes the file.
 
 If decant cannot read `kb/.sync-aside.json`, it does not change the file. The section then names only
 the files of that run, and decant does not add them to the list. Repair or delete

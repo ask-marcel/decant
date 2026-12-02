@@ -47,7 +47,9 @@ import '../src/composition/kept-zone.ts';
 import '../src/composition/options.ts';
 import '../src/composition/pdf-renders.ts';
 import '../src/composition/picker-view.ts';
+import '../src/composition/prune-plan.ts';
 
 // --- src/presenter/ ---
 import '../src/presenter/render-picker.ts';
+import '../src/presenter/render-prune.ts';
 import '../src/presenter/render-sources.ts';
