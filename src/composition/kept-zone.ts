@@ -1,4 +1,5 @@
 import { parseKeptZone, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { withPruneKeysOf } from '../domain/prune-settings.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Config, ConfigInput } from './config.ts';
@@ -24,6 +25,6 @@ export const keepZone = async (files: Files, logger: Logger, kbRoot: string, zon
   if (!text.ok || parseKeptZone(text.value) === zone) return;
   const since = parseSettings(text.value);
   if (!since.ok) return;
-  const written = await files.writeText(path, serializeSettings(since.value, zone));
+  const written = await files.writeText(path, withPruneKeysOf(text.value, serializeSettings(since.value, zone)));
   if (!written.ok) logger.warn('zone.unkept', { cause: written.error.kind });
 };
