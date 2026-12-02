@@ -441,6 +441,9 @@ changed.
   list is gone. A table that changes at the same path replaces the earlier table.
 - No row: a list that decant could not read or write.
 
+The first run of the lists of a site after the ids adds `list_id` and `site_id` to each table on
+disk, with the same rules as for a notebook. The state of the lists then holds `idsStamped: true`.
+
 ## The pruned rows
 
 `decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that

@@ -1303,6 +1303,8 @@ not one row at a time:
 source: https://tenant.sharepoint.com/sites/contoso/Lists/Projects
 site: Espace Contoso
 list: Projects
+list_id: 4f1c...
+site_id: tenant.sharepoint.com,8a2...
 description: Every project we run
 rows: 2
 last_modified: "2026-09-11T10:00:00Z"
@@ -1318,6 +1320,10 @@ Every project we run
 | Falcon | Open | Jane Doe | #12 |
 | Eagle | Done |  |  |
 ```
+
+`list_id` and `site_id` are the Graph ids of the list and of its site. The id of the list stays the
+same when the list gets a new name. The first run of the lists of a site after an upgrade adds the
+ids to the tables on disk and writes no table again for this.
 
 Every site in the picker is offered for its lists, under its own heading and apart from the same
 site's libraries, which are the drive sync's business: a document library is a list in Graph's

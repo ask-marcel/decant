@@ -4,9 +4,11 @@ import { renderListTable } from './sharepoint-list.ts';
 import type { ListColumn, ListItem, SharePointList } from './sharepoint-list.ts';
 import { compareText } from './utilities/compare-text.ts';
 
+// `siteId` is the Graph id of the site. Absent, the table does not name it.
 export type RenderListInput = {
   readonly list: SharePointList;
   readonly site: string;
+  readonly siteId?: string;
   readonly columns: ReadonlyArray<ListColumn>;
   readonly rows: ReadonlyArray<ListItem>;
   readonly syncedAt: string;
@@ -29,6 +31,8 @@ const fieldsOf = (input: RenderListInput): ReadonlyArray<FrontMatterField> => [
   ['source', input.list.webUrl.length > 0 ? input.list.webUrl : `SharePoint list ${input.list.name}`],
   ['site', input.site],
   ['list', input.list.name],
+  ['list_id', input.list.id],
+  ['site_id', input.siteId],
   ['description', stated(input.list.description)],
   ['rows', input.rows.length],
   ['last_modified', newestOf(input.rows)],
