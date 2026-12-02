@@ -47,10 +47,11 @@ describe('what a team run remembers between runs', () => {
     });
   });
 
-  it('a channel remembers its name, where its delta stands, and every post it wrote', () => {
+  it('a channel remembers its name, where its delta stands, that the delta carries the replies, and every post it wrote', () => {
     expect(seeded().channels[CHANNEL]).toEqual({
       name: 'General',
       deltaLink: 'https://graph/delta?token=1',
+      replies: true,
       posts: {
         a: { file: 'kb/Teams/Northwind Leadership/General/2026-09-01/Post a.md', lastModified: '2026-09-01T09:00:00Z', title: 'Post a' },
         b: { file: 'kb/Teams/Northwind Leadership/General/2026-09-02/Post b.md', lastModified: '2026-09-02T09:00:00Z', title: 'Post b' },
@@ -83,6 +84,20 @@ describe('what a team run remembers between runs', () => {
         channels: { [CHANNEL]: { name: '', posts: { a: { file: 'f', lastModified: '', title: '' } } } },
       },
     });
+  });
+});
+
+describe('the marks of the messages of a post, as the state keeps them', () => {
+  it('a post reads back with the mark of each message, a mark that is not text left out, and none when the state kept none', () => {
+    const state = parseTeamState({
+      version: 1,
+      source: { kind: 'team', id: 't', name: 'n' },
+      channels: { [CHANNEL]: { replies: true, posts: { a: { file: 'f', messages: { a: '', r1: 'deleted', r2: 7 } }, b: { file: 'g', messages: 'x' } } } },
+    });
+    const posts = state.ok ? state.value.channels[CHANNEL]?.posts : undefined;
+    expect(posts?.['a']?.messages).toEqual({ a: '', r1: 'deleted' });
+    expect(posts?.['b']).not.toHaveProperty('messages');
+    expect(state.ok && state.value.channels[CHANNEL]?.replies).toBe(true);
   });
 });
 

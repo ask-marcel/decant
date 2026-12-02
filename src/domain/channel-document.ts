@@ -2,7 +2,22 @@ import type { ChannelPost } from './channel-post.ts';
 import { renderFrontMatter, withFrontMatter } from './front-matter.ts';
 import type { FrontMatterField } from './front-matter.ts';
 
-export type RenderPostInput = { readonly post: ChannelPost; readonly team: string; readonly channel: string; readonly markdown: string; readonly syncedAt: string };
+export type RenderPostInput = {
+  readonly post: ChannelPost;
+  readonly team: string;
+  readonly teamId: string;
+  readonly channel: string;
+  readonly channelId: string;
+  readonly markdown: string;
+  readonly syncedAt: string;
+};
+
+// The replies a reader sees, oldest first, by the ids the rows of the change file name them by.
+const replyIds = (post: ChannelPost): ReadonlyArray<string> | undefined =>
+  post.messages
+    ?.slice(1)
+    .filter((message) => !message.deleted)
+    .map((message) => message.id);
 
 // A channel post has a real address, which a mail thread and a task never had, so `source` is a link
 // a reader can open. The words stand in only when Graph gave none.
@@ -20,6 +35,10 @@ const fieldsOf = (input: RenderPostInput): ReadonlyArray<FrontMatterField> => [
   ['author', stated(input.post.author)],
   ['created', stated(input.post.created)],
   ['last_modified', stated(input.post.lastModified)],
+  ['team_id', input.teamId],
+  ['channel_id', input.channelId],
+  ['post_id', input.post.id],
+  ['reply_ids', replyIds(input.post)],
   ['synced_at', input.syncedAt],
 ];
 
