@@ -49,7 +49,8 @@ const run = async (): Promise<number> => {
   const command = lockCommand(options.value);
   if (command === undefined) return work(options, config);
   // One decant process on one knowledge base: a run that writes holds it until its end.
-  const hold = createHoldStore({ lock: createLockFileAt(`${config.kbRoot}/${LOCK_FILE}`), alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot: config.kbRoot });
+  const lock = createLockFileAt(`${config.kbRoot}/${LOCK_FILE}`);
+  const hold = createHoldStore({ lock, alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot: config.kbRoot });
   const held = await hold(command, async () => work(options, config));
   if (held.ok) return held.value;
   printLine(held.error.message);
