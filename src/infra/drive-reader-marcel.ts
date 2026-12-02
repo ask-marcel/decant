@@ -407,7 +407,7 @@ const toDrive = (value: unknown): ReadonlyArray<DriveSummary> => {
 const totalOf = (value: Record<string, unknown>): Pick<ArchiveEntries, 'totalEntries'> =>
   value['truncated'] === true && typeof value['totalEntries'] === 'number' ? { totalEntries: value['totalEntries'] } : {};
 
-const toArchiveEntries = (value: unknown): ArchiveEntries => {
+export const toArchiveEntries = (value: unknown): ArchiveEntries => {
   if (!isRecord(value) || !Array.isArray(value['files'])) return [];
   const entries = value['files'].flatMap((entry) => {
     const path = readString(entry, 'path');
