@@ -21,7 +21,7 @@ const namesUnder = async (deps: FolderPruneDeps, folder: string): Promise<Readon
 // A folder that keeps no state: its units go with their row first, then their files. A run killed
 // during the deletes leaves part of a unit, which the next prune finds as old as before.
 const noState = (name: string, root: string, units: ReadonlyArray<PruneUnit>): ReadonlyArray<SourcePrune> =>
-  units.length === 0 ? [] : [{ name, root, units, owed: [], extra: () => [], commit: async () => ok(undefined), indexes: async () => undefined }];
+  units.length === 0 ? [] : [{ name, root, units, owed: [], commit: async () => ok(undefined), indexes: async () => undefined }];
 
 // The day folders of `_archive/`.
 export const archivePrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArray<SourcePrune>> => {

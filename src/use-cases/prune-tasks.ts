@@ -22,10 +22,10 @@ export type TaskPruneDeps = SourcePruneDeps & { readonly sources: ListSyncedSour
 const pageWithout = async (deps: SourcePruneDeps, root: string, page: string, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
   const path = `${root}/${page}`;
   const text = await deps.files.readText(path);
-  if (!text.ok || pruned.length === 0) return;
+  if (!text.ok) return;
   const kept = withoutLinesTo(
     text.value,
-    pruned.map((unit) => relativeTo(root, unit.files[0] ?? ''))
+    pruned.flatMap((unit) => unit.files.map((file) => relativeTo(root, file)))
   );
   if (kept === text.value) return;
   const written = await deps.files.writeText(path, kept);
@@ -36,14 +36,13 @@ const withoutTasks = <S extends TodoState | PlanState>(state: S, pruned: Readonl
   pruned.reduce((carried, unit) => withoutAge({ ...carried, tasks: Object.fromEntries(Object.entries(carried.tasks).filter(([id]) => id !== unit.row.key)) }, unit.row.key), state);
 
 type Kind = {
-  readonly kind: 'todo' | 'plan';
   readonly rootOf: (deps: SourcePruneDeps, source: SyncedSource) => string;
   readonly stateFile: string;
   readonly page: string;
 };
 
-const TODO: Kind = { kind: 'todo', rootOf: (deps, source) => todoRoot(deps.kbRoot, source.name), stateFile: TODO_STATE_FILE, page: INDEX_FILE };
-const PLAN: Kind = { kind: 'plan', rootOf: (deps, source) => `${deps.kbRoot}/${planRootName(source.name)}`, stateFile: PLAN_STATE_FILE, page: BOARD_FILE };
+const TODO: Kind = { rootOf: (deps, source) => todoRoot(deps.kbRoot, source.name), stateFile: TODO_STATE_FILE, page: INDEX_FILE };
+const PLAN: Kind = { rootOf: (deps, source) => `${deps.kbRoot}/${planRootName(source.name)}`, stateFile: PLAN_STATE_FILE, page: BOARD_FILE };
 
 const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
   const root = TODO.rootOf(deps, source);
@@ -58,7 +57,6 @@ const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
       units: todoUnits({ sourceKind: 'todo', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages),
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.tasks).some((record) => record.file === file),
-      extra: () => [],
       commit: async (pruned, owed) => {
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializeTodoState(current));
@@ -81,7 +79,6 @@ const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
       units: planUnits({ sourceKind: 'plan', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages),
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.tasks).some((record) => record.file === file),
-      extra: () => [],
       commit: async (pruned, owed) => {
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializePlanState(current));
@@ -91,7 +88,7 @@ const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
   ];
 };
 
-const sourcesOf = async (deps: TaskPruneDeps, kind: Kind['kind']): Promise<ReadonlyArray<SyncedSource>> => {
+const sourcesOf = async (deps: TaskPruneDeps, kind: 'todo' | 'plan'): Promise<ReadonlyArray<SyncedSource>> => {
   const listed = await deps.sources();
   return listed.ok ? listed.value.filter((source) => source.kind === kind) : [];
 };

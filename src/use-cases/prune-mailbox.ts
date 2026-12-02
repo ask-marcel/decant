@@ -51,8 +51,9 @@ export const mailboxPrunes = async (deps: SourcePruneDeps, keepFolders: Readonly
       owed: loaded.pruneOwed ?? [],
       holds: (file) => heldBy(current, root).has(file),
       extra: (pruned) => {
-        const records = threadIdsOf(pruned).flatMap((threadId) => current.threads[threadId] ?? []);
-        return unusedPictures(withoutThreads(current, threadIdsOf(pruned)), records);
+        const ids = threadIdsOf(pruned);
+        const records = Object.entries(current.threads).flatMap(([threadId, record]) => (ids.includes(threadId) ? [record] : []));
+        return unusedPictures(withoutThreads(current, ids), records);
       },
       commit: async (pruned, owed) => {
         current = withPruneMark(withoutThreads(current, threadIdsOf(pruned)), limit, owed);

@@ -1,4 +1,4 @@
-import { AGENDA_FILE, agendaText, parseAgenda } from '../domain/agenda.ts';
+import { AGENDA_FILE, parseAgenda } from '../domain/agenda.ts';
 import type { CalendarState } from '../domain/calendar-state.ts';
 import { CALENDAR_NAME, parseCalendarState, serializeCalendarState, withoutEvent } from '../domain/calendar-state.ts';
 import { calendarUnits } from '../domain/prune-calendar.ts';
@@ -17,11 +17,13 @@ const withoutEvents = (state: CalendarState, pruned: ReadonlyArray<PruneUnit>): 
 const agendaWithout = async (deps: SourcePruneDeps, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
   const path = `${calendarRoot(deps.kbRoot)}/${AGENDA_FILE}`;
   const text = await deps.files.readText(path);
-  const gone = new Set(pruned.map((unit) => unit.note));
-  const lines = text.ok ? parseAgenda(text.value) : [];
-  if (!lines.some((line) => line.note !== null && gone.has(line.note))) return;
-  const entries = lines.map((line) => ({ line: { ...line, note: line.note !== null && gone.has(line.note) ? null : line.note }, lastModified: '' }));
-  const written = await deps.files.writeText(path, agendaText(entries));
+  if (!text.ok) return;
+  const gone = new Set<string | null>(pruned.map((unit) => unit.note));
+  const lines = parseAgenda(text.value);
+  if (!lines.some((line) => gone.has(line.note))) return;
+  const kept = lines.map((line) => `${JSON.stringify({ ...line, note: gone.has(line.note) ? null : line.note })}
+`);
+  const written = await deps.files.writeText(path, kept.join(''));
   if (!written.ok) deps.logger.warn('agenda.failed', { cause: written.error.kind });
 };
 
@@ -38,8 +40,7 @@ export const calendarPrunes = async (deps: SourcePruneDeps, limit: string): Prom
       root,
       units: calendarUnits(loaded, deps.kbRoot),
       owed: loaded.pruneOwed ?? [],
-      holds: (file) => Object.values(current.events).some((record) => record.file === file || record.outputs.includes(file)),
-      extra: () => [],
+      holds: (file) => Object.values(current.events).some((record) => [record.file, ...record.outputs].includes(file)),
       commit: async (pruned, owed) => {
         current = withPruneMark(withoutEvents(current, pruned), limit, owed);
         return saveState(deps.files, path, serializeCalendarState(current));
