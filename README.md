@@ -1253,6 +1253,9 @@ notebook: Northwind Leadership Notebook
 section: Meetings
 group: "2026"
 title: Kick-off
+page_id: 1-39f...
+section_id: 1-4b7...
+notebook_id: 1-a12...
 created: "2026-08-01T09:00:00Z"
 last_modified: "2026-09-01T10:00:00Z"
 synced_at: "2026-09-12T14:00:00Z"
@@ -1262,6 +1265,11 @@ synced_at: "2026-09-12T14:00:00Z"
 
 Agenda ...
 ```
+
+`page_id`, `section_id` and `notebook_id` are the Graph ids of the page, of its section and of its
+notebook. The id of the page stays the same when the page gets a new title or moves to a different
+section. The first run of a notebook after an upgrade adds the ids to the notes on disk with no
+read of the pages.
 
 The notebooks offered are your own and those of every site the picker knows, one call per site
 made side by side; a site that refuses OneNote reads (a tenant past OneNote's item limit answers

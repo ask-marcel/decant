@@ -34,6 +34,7 @@ import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { stampIds } from './stamp-ids.ts';
 
 export const NOTEBOOK_STATE_FILE = '.sync-state.json';
 
@@ -162,7 +163,10 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
   const { entry, file } = planned;
   const markdown = await deps.reader.pageMarkdown(input.notebook, entry.page.id);
   const written = markdown.ok
-    ? await deps.files.writeText(file, renderNotebookPage({ entry, notebook: input.notebook.name, markdown: markdown.value, syncedAt: deps.clock.nowIso() }))
+    ? await deps.files.writeText(
+        file,
+        renderNotebookPage({ entry, notebook: input.notebook.name, notebookId: input.notebook.id, markdown: markdown.value, syncedAt: deps.clock.nowIso() })
+      )
     : markdown;
   const id = entry.page.id;
   if (!written.ok) {
@@ -223,6 +227,28 @@ const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing =
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
+// The notes written before decant kept the ids of their page get them one time, from the record of
+// each page, with no read of the page: a note written in this run has them already and stays as it
+// is. A note that will not take its ids is named as failed, and the next run tries again.
+const stampNotes = async (deps: SyncNotebookDeps, input: SyncNotebookInput, done: Progressing): Promise<Progressing> => {
+  if (done.state.idsStamped === true) return done;
+  const failures = await stampIds(
+    deps.files,
+    Object.entries(done.state.pages).map(([id, record]) => ({
+      label: record.title,
+      path: record.file,
+      fields: [
+        ['page_id', id],
+        ['section_id', record.section],
+        ['notebook_id', input.notebook.id],
+      ],
+    }))
+  );
+  if (failures.length > 0)
+    return { ...done, summary: { ...done.summary, failed: done.summary.failed + failures.length }, notes: { ...done.notes, failed: [...done.notes.failed, ...failures] } };
+  return { ...done, state: { ...done.state, idsStamped: true } };
+};
+
 const save = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
   const recorded = await recordRows(input.recordChanges, progressing.rows);
   if (!recorded.ok) return recorded;
@@ -273,7 +299,7 @@ export const createSyncNotebook =
     // named in every report. A page in a section that could not be listed is tried again once its
     // section lists, which costs a try and loses nothing.
     const held = new Set([...listing.pages.map((entry) => entry.page.id), ...sections.value.map(sectionKey)]);
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, held) } };
+    const done = await stampNotes(deps, input, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, held) } });
     const saved = await save(deps, input, roots, done);
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));

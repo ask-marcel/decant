@@ -33,12 +33,14 @@ const page = (over: Partial<NotebookPage> = {}): NotebookPage => ({
   ...over,
 });
 
+const OLD_NOTE = '---\nnotebook: Northwind Notebook\n---\n\n# Kick-off\n';
+
 const RECORDED: PageRecord = { file: `kb/${NOTE}`, lastModified: '2026-08-20T10:00:00Z', title: 'Kick-off', section: 'sec-m' };
 
 // The notebook as the run before left it: one page, its note on disk.
 const known = (record: PageRecord = RECORDED, change: (state: NotebookState) => NotebookState = (state) => state): Readonly<Record<string, string>> => ({
   [STATE_PATH]: serializeNotebookState(change(withPage(emptyNotebookState(NOTEBOOK), 'a', record))),
-  [record.file]: '---\nnotebook: Northwind Notebook\n---\n\n# Kick-off\n',
+  [record.file]: OLD_NOTE,
 });
 
 type Recorder = { readonly rows: Change[]; readonly stateAtRecord: Array<string | undefined>; readonly record: RecordChanges };
@@ -153,5 +155,41 @@ describe('the rows of the pages of a notebook', () => {
 
     expect(result.ok).toBe(false);
     expect(files.written.has(STATE_PATH)).toBe(false);
+  });
+});
+
+describe('the ids of the note of a page', () => {
+  it('the note of a page names the ids of the page, of its section and of its notebook', async () => {
+    const { files } = await sync({});
+
+    expect(files.written.get(`kb/${NOTE}`)).toContain('page_id: a\nsection_id: sec-m\nnotebook_id: "1-nb"\n');
+  });
+
+  it('the first run after the ids adds them to the notes on disk, with no read of the page and no row', async () => {
+    const { files, seen, reader } = await sync(known({ ...RECORDED, lastModified: WHEN }));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe('---\nnotebook: Northwind Notebook\npage_id: a\nsection_id: sec-m\nnotebook_id: "1-nb"\n---\n\n# Kick-off\n');
+    expect(reader.calls.filter((call) => call.startsWith('pageMarkdown'))).toStrictEqual([]);
+    expect(seen.rows).toStrictEqual([]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBe(true);
+  });
+
+  it('a notebook whose notes have their ids does not add them again', async () => {
+    const { files } = await sync(known({ ...RECORDED, lastModified: WHEN }, (state) => ({ ...state, idsStamped: true })));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+
+  it('a note that will not take its ids is named as failed, and the next run tries again', async () => {
+    const { files, result } = await sync(known({ ...RECORDED, lastModified: WHEN }), {}, { failWrites: 'Kick-off.md' });
+
+    expect(result.ok && result.value.notes.failed).toStrictEqual([{ path: 'Kick-off', reason: `its note did not get its ids: cannot write kb/${NOTE}` }]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBeUndefined();
+  });
+
+  it('a dry run adds no id', async () => {
+    const { files } = await sync(known({ ...RECORDED, lastModified: WHEN }), {}, { dryRun: true });
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
   });
 });
