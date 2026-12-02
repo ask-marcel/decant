@@ -1,10 +1,13 @@
 import { addressKindOf } from '../domain/address-kind.ts';
+import type { Change } from '../domain/change-row.ts';
 import { planFile } from '../domain/conversion-plan.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { libraryIndexPage } from '../domain/library-index.ts';
 import { sweptFolders, underMoved } from '../domain/drive-folders.ts';
 import type { FolderMove } from '../domain/drive-folders.ts';
 import { goneItem, sameVersion } from '../domain/drive-item.ts';
+import { fileChange, fileGone } from '../domain/file-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { categoryFolderOf } from '../domain/kb-category.ts';
 import { disambiguateSegment, idHash, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
@@ -45,8 +48,10 @@ import type { DriveReader, DriveReaderError, DriveSummary } from './ports/drive-
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 export const STATE_FILE_NAME = '.sync-state.json';
@@ -77,6 +82,9 @@ export type SyncSiteInput = {
   readonly concurrency: number;
   // Only files last edited on or after this day are converted; absent, every file is.
   readonly since?: string;
+  // Takes the row of each file the run adds, changes, moves or removes, before the state save that
+  // holds the file.
+  readonly recordChanges?: RecordChanges;
 };
 
 // Defined in the domain, where the presenter can read it too; exported here as well, where every
@@ -458,6 +466,12 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
     },
     async (work, done) => {
       const held = current.drives[drive.id] ?? EMPTY_DRIVE;
+      // The row lands before the state that stops the next run from giving it again.
+      const recorded = await recordRows(input.recordChanges, done.rows ?? []);
+      if (!recorded.ok) {
+        unsaved = recorded;
+        return false;
+      }
       const advanced = withDrive(current, drive.id, { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) });
       const saved = await save(deps.files, statePath, advanced, input.dryRun);
       if (!saved.ok) {
@@ -492,7 +506,17 @@ const mergeNotes = (left: RunNotes, right: Partial<RunNotes>): RunNotes => {
 
 // The IO (converting, moving, archiving) happens now; the manifest change it implies comes back as a
 // function so a whole window's updates fold onto the manifest in order, after the parallel IO.
-type WorkOutcome = { readonly update: (drive: DriveState) => DriveState; readonly counted: Partial<RunSummary>; readonly notes?: Partial<RunNotes> };
+type WorkOutcome = {
+  readonly update: (drive: DriveState) => DriveState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes?: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
+};
+
+const itemOf = (deps: SyncSiteDeps, input: ResolvedInput, itemId: string): ItemOf => ({ sourceKind: 'site', source: input.site.name, key: itemId, kbRoot: deps.kbRoot });
+
+// Where a file a set put aside went under the archive.
+const movedTo = (aside: SetAside, path: string): string | undefined => aside.moved.find((move) => move.from === path)?.to;
 
 // A move a run of an earlier version queued carries its item, so it is converted at its new place
 // like any other renamed document.
@@ -587,8 +611,10 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
   // A conversion, and a decision to leave the file alone, both settle what an earlier failure was
   // waiting on: the ledger entry goes with them.
   const recorded = { path: item.path, cTag: item.cTag, outputs, modified: item.lastModified, modifiedBy: item.modifiedBy };
+  const row = fileChange({ item: itemOf(deps, input, item.id), file: item, before: driveState.items[item.id], outputs, archived: (path) => movedTo(moved, path) });
+  const rows = row === undefined ? [] : [row];
   const update = (manifest: DriveState): DriveState => forgetFailure(recordItem(manifest, item.id, recorded), item.id);
-  if (outcome.kind === 'converted') return outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(driveState, item, recorded, outcome.lost);
+  if (outcome.kind === 'converted') return { ...(outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(driveState, item, recorded, outcome.lost)), rows };
   return {
     update,
     counted: { skipped: 1 },
@@ -621,11 +647,15 @@ const archiveOutputs = async (
   itemId: string,
   outputs: ReadonlyArray<string>
 ): Promise<WorkOutcome> => {
-  for (const missed of await putAside(deps, outputs)) deps.logger.warn('archive.failed', { itemId, cause: missed.error.kind });
+  const aside = await setAside(deps, outputs);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn('archive.failed', { itemId, cause: missed.error.kind });
   const known = driveState.items[itemId];
+  const row = fileGone(itemOf(deps, input, itemId), outputs, (path) => movedTo(aside, path));
   return {
     update: (manifest) => forgetItem(manifest, itemId),
     counted: { archived: 1 },
     notes: { archived: [{ path: known?.path ?? itemId, reason: 'no longer at the source' }] },
+    rows: row === undefined ? [] : [row],
   };
 };
