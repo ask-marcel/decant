@@ -34,6 +34,7 @@ import '../src/infra/people-reader-marcel.ts';
 import '../src/infra/plan-reader-marcel.ts';
 import '../src/infra/progress-bar.ts';
 import '../src/infra/prompt-stdin.ts';
+import '../src/infra/prune-disk.ts';
 import '../src/infra/remove-file.ts';
 import '../src/infra/team-reader-marcel.ts';
 import '../src/infra/todo-reader-marcel.ts';
