@@ -298,6 +298,10 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
   return options.command === 'get' ? checkedGet(options, named) : ok(options);
 };
 
+// Only a sync that can ask questions has a person at the computer. An `update`, a `get` or a run
+// with `--yes` can run with no person, so a lapsed sign-in must stop it, not wait for a browser.
+export const asksAPerson = (options: Options): boolean => options.command === 'sync' && !options.assumeYes;
+
 export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, OptionsError> => {
   let options = DEFAULTS;
   // The flags and the command words of the line, in their order. The value of a flag is not in it.
