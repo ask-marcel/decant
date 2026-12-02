@@ -2,7 +2,7 @@ import type { Change, ChangeWho } from './change-row.ts';
 import { sameVersion, versionOf } from './drive-item.ts';
 import type { DriveItem } from './drive-item.ts';
 import { removedChange, writtenChange } from './item-change.ts';
-import type { ItemOf } from './item-change.ts';
+import type { ItemOf, Written } from './item-change.ts';
 import type { ManifestEntry } from './worklist.ts';
 
 // The note a reader opens for a file: the first markdown file its conversion wrote, else the first
@@ -10,11 +10,18 @@ import type { ManifestEntry } from './worklist.ts';
 // place keeps its note.
 export const noteOf = (outputs: ReadonlyArray<string>): string | undefined => outputs.find((output) => output.endsWith('.md')) ?? outputs[0];
 
-// The version a record holds, given as the item's own when the two are one version: a record can
-// keep the time of the change where the item now gives a cTag.
-const recordedVersion = (before: ManifestEntry, file: DriveItem): string => {
-  const held = { cTag: before.cTag, lastModified: before.modified ?? '' };
-  return sameVersion(file, held) ? versionOf(file) : versionOf(held);
+// The version a record holds, as a row compares it: the item's own when the two are one version (a
+// record can keep the time of the change where the item now gives a cTag), else the cTag of the
+// record, which an item of another version does not have.
+const recordedVersion = (before: ManifestEntry, file: DriveItem): string =>
+  sameVersion(file, { cTag: before.cTag, lastModified: before.modified }) ? versionOf(file) : before.cTag;
+
+// The note and the version a record holds for a file, when it holds a note: a file that the run before
+// left out for its kind or its size has none.
+const priorOf = (before: ManifestEntry | undefined, file: DriveItem): Written | undefined => {
+  if (before === undefined) return undefined;
+  const note = noteOf(before.outputs);
+  return note === undefined ? undefined : { file: note, version: recordedVersion(before, file) };
 };
 
 export type FileWritten = {
@@ -41,13 +48,13 @@ const whoOf = (input: FileWritten, change: Change): ChangeWho => {
 export const fileChange = (input: FileWritten): Change | undefined => {
   const after = noteOf(input.outputs);
   if (after === undefined) return undefined;
-  const before = input.before === undefined ? undefined : noteOf(input.before.outputs);
+  const before = priorOf(input.before, input.file);
   const change = writtenChange({
     item: input.item,
-    before: input.before === undefined || before === undefined ? undefined : { file: before, version: recordedVersion(input.before, input.file) },
+    before,
     after: { file: after, version: versionOf(input.file) },
     ...(input.file.lastModified === '' ? {} : { when: input.file.lastModified }),
-    archived: before === undefined ? undefined : input.archived(before),
+    archived: before === undefined ? undefined : input.archived(before.file),
   });
   return change === undefined ? undefined : { ...change, who: whoOf(input, change) };
 };
