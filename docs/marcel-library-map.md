@@ -101,8 +101,10 @@ the dependency, so the adapter adds no deadline of its own; it only adds the ret
 library finds the helper through `ASKMARCEL_TOKEN_COMMAND`, then `~/.ask-marcel/token-helper.json`,
 then `ask-marcel-office-auth` on `PATH`. Thus `decant` needs no dependency on the auth package.
 
-`createReadClient({ interactive })` can say if a person is at the terminal. decant does not give
-this option, so the library uses `process.stdin.isTTY`. An interactive helper can open a browser to
+`createReadClient({ interactive })` and `createWriteClient({ interactive })` say if a person is at
+the computer. When the option is not given, the library uses `process.stdin.isTTY`. decant gives
+`interactive: true` only for a sync that can ask questions (`asksAPerson` in
+`src/composition/options.ts`): `update`, `get` and a run with `--yes` give `false`. An interactive helper can open a browser to
 sign in. With `interactive: false`, the helper opens no browser and stops after 90 seconds at most,
 and a lapsed sign-in fails with `auth_failed` and a `code` (`not_authenticated` when there is no
 sign-in). For the codes `not_authenticated` and `secondary_token_unavailable`, `translate` in

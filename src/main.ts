@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { buildDeps } from './composition/build-deps.ts';
 import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_STOPPED, exitCodeOf } from './composition/exit-code.ts';
 import { readKeptConfig } from './composition/kept-zone.ts';
-import { parseOptions, USAGE } from './composition/options.ts';
+import { asksAPerson, parseOptions, USAGE } from './composition/options.ts';
 import { formatError } from './domain/utilities/format-error.ts';
 import { createBunFiles } from './infra/files-bun.ts';
 import { printLine } from './infra/output.ts';
@@ -29,6 +29,7 @@ const run = async (): Promise<number> => {
       platform: process.platform,
       resolvePath: resolve,
       getsOne: options.value.command === 'get',
+      interactive: asksAPerson(options.value),
       timezone: options.value.timezone,
       convertTimeoutSeconds: options.value.convertTimeoutSeconds,
       machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
