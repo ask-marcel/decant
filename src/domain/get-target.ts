@@ -3,14 +3,15 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 
 // The one thing `decant get` is asked for, told apart by what was typed: the address of a file on
-// SharePoint or OneDrive, the address of a mail in Outlook on the web, the id of a mail, or its RFC
-// Message-ID. One value is enough for each, since a file's address says which drive it is on and
-// which item it is.
+// SharePoint or OneDrive, the address of a mail in Outlook on the web, the id of a mail, its RFC
+// Message-ID, or the path of a file on the disk. One value is enough for each, since a file's address
+// says which drive it is on and which item it is.
 export type GetTarget =
   | { readonly kind: 'file'; readonly url: string }
   | { readonly kind: 'mail-link'; readonly url: string }
   | { readonly kind: 'mail'; readonly id: string }
-  | { readonly kind: 'internet-message-id'; readonly id: string };
+  | { readonly kind: 'internet-message-id'; readonly id: string }
+  | { readonly kind: 'local'; readonly path: string };
 
 export type GetTargetError = { readonly kind: 'empty' } | { readonly kind: 'unknown-address'; readonly host: string };
 
@@ -37,10 +38,28 @@ const mailOf = (text: string): GetTarget => {
   return text.includes('@') ? { kind: 'internet-message-id', id: `<${text}>` } : { kind: 'mail', id: text };
 };
 
+// A path of the disk by its form: a drive letter, an absolute path, a path from the current folder,
+// or any text with a backslash (which also holds a UNC path). No id of a mail has one of these forms:
+// an id that Exchange gives can hold a slash, but not at its start.
+const PATH_START = /^(?:[A-Za-z]:[\\/]|\/|\.\.?[\\/])/;
+
+const isPath = (text: string): boolean => PATH_START.test(text) || text.includes('\\');
+
+// A bare file name ends with an extension. A Graph id never holds a dot, and a Message-ID, which
+// holds one, was told apart before by its `@`.
+const FILE_NAME = /\.[\dA-Za-z]+$/;
+
+// The form decides, and the disk is not read: the same text always names the same kind of thing.
+const textTarget = (text: string): GetTarget => {
+  if (isPath(text)) return { kind: 'local', path: text };
+  const mail = mailOf(text);
+  return mail.kind === 'mail' && FILE_NAME.test(text) ? { kind: 'local', path: text } : mail;
+};
+
 export const parseGetTarget = (value: string): Result<GetTarget, GetTargetError> => {
   const text = value.trim();
   if (text.length === 0) return err({ kind: 'empty' });
-  return isAddress(text) ? addressed(text) : ok(mailOf(text));
+  return isAddress(text) ? addressed(text) : ok(textTarget(text));
 };
 
 // The words a site address opens with before the name of the site, which name nothing.

@@ -36,6 +36,29 @@ describe('telling what one thing to get is', () => {
     expect(parseGetTarget('abc.123@example.com')).toEqual({ ok: true, value: { kind: 'internet-message-id', id: '<abc.123@example.com>' } });
   });
 
+  it('a path with a drive letter, a UNC path and an absolute path are local files', () => {
+    expect(parseGetTarget('C:\\Users\\jane\\Desktop\\Deck.pptx')).toEqual({ ok: true, value: { kind: 'local', path: 'C:\\Users\\jane\\Desktop\\Deck.pptx' } });
+    expect(parseGetTarget('c:/files/Deck')).toEqual({ ok: true, value: { kind: 'local', path: 'c:/files/Deck' } });
+    expect(parseGetTarget('\\\\server\\share\\Deck.pptx')).toEqual({ ok: true, value: { kind: 'local', path: '\\\\server\\share\\Deck.pptx' } });
+    expect(parseGetTarget('/home/jane/Deck')).toEqual({ ok: true, value: { kind: 'local', path: '/home/jane/Deck' } });
+  });
+
+  it('a path from the current folder, and a path with a backslash, are local files', () => {
+    expect(parseGetTarget('./Deck')).toEqual({ ok: true, value: { kind: 'local', path: './Deck' } });
+    expect(parseGetTarget('../Notes/Plan')).toEqual({ ok: true, value: { kind: 'local', path: '../Notes/Plan' } });
+    expect(parseGetTarget('Notes\\Plan')).toEqual({ ok: true, value: { kind: 'local', path: 'Notes\\Plan' } });
+    // An id that Exchange gives can hold a slash, but not at its start.
+    expect(parseGetTarget('AAMk/ab+cd=')).toEqual({ ok: true, value: { kind: 'mail', id: 'AAMk/ab+cd=' } });
+  });
+
+  // A Graph id is base64 with `-` and `_`: it never holds a dot.
+  it('a bare file name with an extension is a local file, while a Message-ID and a mail id keep their kind', () => {
+    expect(parseGetTarget(' Deck.pptx ')).toEqual({ ok: true, value: { kind: 'local', path: 'Deck.pptx' } });
+    expect(parseGetTarget('Clip.mp4')).toEqual({ ok: true, value: { kind: 'local', path: 'Clip.mp4' } });
+    expect(parseGetTarget('abc.123@example.com')).toMatchObject({ value: { kind: 'internet-message-id' } });
+    expect(parseGetTarget('AAMkAGI2TG93AAA=')).toMatchObject({ value: { kind: 'mail' } });
+  });
+
   it('an address anywhere else is refused, since nothing says what it is', () => {
     expect(parseGetTarget('https://example.com/file.docx')).toEqual({ ok: false, error: { kind: 'unknown-address', host: 'example.com' } });
     expect(parseGetTarget('')).toEqual({ ok: false, error: { kind: 'empty' } });

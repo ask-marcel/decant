@@ -2,11 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import { ok } from '../domain/result.ts';
 import { createGetOne } from './get-one.ts';
 import type { GetFileInput } from './get-file.ts';
+import type { GetLocalInput } from './get-local.ts';
 import type { GetMailInput } from './get-mail.ts';
 
-const getter = (): { getOne: ReturnType<typeof createGetOne>; files: GetFileInput[]; mails: GetMailInput[] } => {
+const getter = (): { getOne: ReturnType<typeof createGetOne>; files: GetFileInput[]; mails: GetMailInput[]; locals: GetLocalInput[] } => {
   const files: GetFileInput[] = [];
   const mails: GetMailInput[] = [];
+  const locals: GetLocalInput[] = [];
   const getOne = createGetOne({
     getFile: async (input) => {
       files.push(input);
@@ -16,8 +18,12 @@ const getter = (): { getOne: ReturnType<typeof createGetOne>; files: GetFileInpu
       mails.push(input);
       return ok({ path: 'kb/Picked/Mailbox/x.md' });
     },
+    getLocal: async (input) => {
+      locals.push(input);
+      return ok({ path: 'kb/Picked/Local/x.md' });
+    },
   });
-  return { getOne, files, mails };
+  return { getOne, files, mails, locals };
 };
 
 describe('getting the one thing that was asked for', () => {
@@ -40,5 +46,16 @@ describe('getting the one thing that was asked for', () => {
     expect(got).toEqual({ ok: true, value: { path: 'kb/Picked/Mailbox/x.md' } });
     expect(mails.map((mail) => mail.target.kind)).toEqual(['mail', 'mail-link']);
     expect(files).toHaveLength(0);
+  });
+
+  it('a path of the disk is got from the disk, with the size limit of the run', async () => {
+    const { getOne, files, mails, locals } = getter();
+
+    const got = await getOne({ target: { kind: 'local', path: 'C:/files/Deck.pptx' }, maxBytes: 1000 });
+
+    expect(got).toEqual({ ok: true, value: { path: 'kb/Picked/Local/x.md' } });
+    expect(locals).toEqual([{ path: 'C:/files/Deck.pptx', maxBytes: 1000 }]);
+    expect(files).toHaveLength(0);
+    expect(mails).toHaveLength(0);
   });
 });

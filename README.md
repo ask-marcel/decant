@@ -184,6 +184,7 @@ thread of that mail.
 ```bash
 decant get "https://contoso.sharepoint.com/sites/Pepco/Shared Documents/QBR.pptx"
 decant get AAMkAGI2TG93AAA=
+decant get "C:\Users\me\Desktop\Roadmap.pptx"
 ```
 
 | Value | What decant gets |
@@ -193,6 +194,7 @@ decant get AAMkAGI2TG93AAA=
 | The RFC `Message-ID` of a mail, for example `"<abc@example.com>"`. This is the `key` of a `moved` mail row in the change file and the `internet_message_id` of a message in a thread note. You can give it with or without the angle brackets | The same conversation. If the mailbox has two copies of the mail, for example one in Sent Items and one in Inbox, decant uses the first copy. The two copies are in the same conversation |
 | The id of a conversation (the `conversationId` that `ask-marcel` prints) | That conversation |
 | The address of a mail in Outlook on the web, on `outlook.office.com`, `outlook.office365.com` or `outlook.cloud.microsoft`. This can be the `webLink` of the message | The same conversation |
+| The path of a file on the disk: with a drive letter (`C:\…`), a UNC path (`\\server\…`), a path that starts with `/`, `./` or `../`, a path with a `\`, or a file name with an extension (`Roadmap.pptx`, in the current folder) | That file, read with no sign-in and no call to Microsoft 365 (see `kb/Picked/Local/` below) |
 
 decant prints the path of the markdown file on the standard output, and nothing else there. Thus a
 script or an agent can read the file immediately. The exit code is 0 for success. If decant cannot
@@ -208,6 +210,7 @@ The item goes in `kb/Picked/`, with the same files as a sync writes:
 kb/Picked/
   Files/<Site>/<Library>/<folders>/QBR.pptx.md      the text of the file
   Mailbox/threads/<day>-<id>-<subject>/<subject>.md the conversation, with its attachments
+  Local/Roadmap-1a2b3c4d.pptx.md                     a file of the disk
 ```
 
 The kind of the file sets the files that decant writes adjacent to the text:
@@ -225,6 +228,17 @@ text. If the folders of the file are too deep for the path limit of Windows, the
 in `Files/<Site>/<Library>/`. Then its name has a hash of its folders, for example
 `QBR-1a2b3c4d.pptx.md`, and the folder of a saved email or an archive has the name without the
 extension.
+
+A file on the disk goes in `kb/Picked/Local/`, with the same files as a file of a library. Its name
+has a hash of its folder. Thus the same file goes to the same path each time, and two files with the
+same name from two folders go to two paths. The note gives `source: local file` and the name of the
+file, but not the full path of the disk, because that path holds the name of the user of the
+computer. decant reads the file with no call to Microsoft 365, thus this get needs no sign-in.
+`--max-size-mb` and `--convert-timeout` apply. `--convert-timeout` stops the text conversion, but not
+the read of the pictures of the file, as for a file of a library. A file that needs a PDF render cannot use OneDrive
+from the disk: a presentation (`.pptx`) gives its text and a note that the slides were not
+rendered, and a `.ppt` or an `.rtf` fails. A path in the export folder, or a folder, stops the get
+with exit code 2.
 
 `kb/Picked/` has no state file. Thus `update` does not refresh these items, and it does not start to
 sync the source that an item came from. To refresh an item, get it again. `get` accepts only `--out`,

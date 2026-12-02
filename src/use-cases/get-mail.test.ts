@@ -58,7 +58,7 @@ const tooLong = (path: string, length: number): string =>
 type Seeds = { reader?: MailReaderSeed; outcome?: Result<RenderThreadOutcome, MailReaderError> };
 
 const get = async (
-  target: Exclude<GetTarget, { kind: 'file' }>,
+  target: Exclude<GetTarget, { kind: 'file' | 'local' }>,
   seeds: Seeds = {}
 ): Promise<{ got: Result<Got, StepError>; asked: RenderThreadInput[]; reader: ReturnType<typeof createMailReaderFake> }> => {
   const asked: RenderThreadInput[] = [];

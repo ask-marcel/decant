@@ -17,7 +17,7 @@ import type { RenderThread } from './render-thread.ts';
 // way a sync writes a thread, under `Picked`, which holds no state: see `get-file.ts`.
 export const PICKED_MAILBOX = 'Picked/Mailbox';
 
-export type MailTarget = Exclude<GetTarget, { readonly kind: 'file' }>;
+export type MailTarget = Exclude<GetTarget, { readonly kind: 'file' | 'local' }>;
 
 export type GetMailDeps = {
   readonly reader: Pick<MailReader, 'messageOfLink' | 'conversationOf' | 'conversationsOfInternetMessageId' | 'conversation' | 'messageHeaders'>;
