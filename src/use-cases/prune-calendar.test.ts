@@ -32,6 +32,7 @@ const prune = async (files: FilesFake, dryRun = false): Promise<Awaited<ReturnTy
     kbRoot: 'kb',
     timezone: 'UTC',
     today: () => '2026-12-02',
+    sources: async () => ok([]),
     owesDelete: async () => undefined,
   })({
     days: 7,

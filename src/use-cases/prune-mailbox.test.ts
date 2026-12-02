@@ -89,6 +89,7 @@ const prune = async (files: FilesFake, input: Partial<PruneInput> = {}, seed: Pr
     kbRoot: 'kb',
     timezone: 'UTC',
     today: () => '2026-12-02',
+    sources: async () => ok([]),
     owesDelete: async (missed) => {
       owed.push(...missed);
     },

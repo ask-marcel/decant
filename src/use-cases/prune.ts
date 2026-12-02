@@ -7,7 +7,8 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { mailboxPrunes } from './prune-mailbox.ts';
 import { calendarPrunes } from './prune-calendar.ts';
-import type { SourcePruneDeps } from './prune-mailbox.ts';
+import { planPrunes, todoPrunes } from './prune-tasks.ts';
+import type { TaskPruneDeps } from './prune-tasks.ts';
 import { pruneSource } from './prune-steps.ts';
 import type { SourcePrune, SourcePruned } from './prune-steps.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -23,7 +24,7 @@ export type PruneInput = {
   readonly recordChanges?: RecordChanges;
 };
 
-export type PruneDeps = SourcePruneDeps & {
+export type PruneDeps = TaskPruneDeps & {
   readonly disk: PruneDisk;
   readonly owesDelete: WriteDown;
   // The day of the run, in the zone of the knowledge base.
@@ -38,6 +39,8 @@ type Finder = (deps: PruneDeps, input: PruneInput, limit: string) => Promise<Rea
 const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['mailbox', async (deps, input, limit) => mailboxPrunes(deps, input.keepFolders, limit)],
   ['calendar', async (deps, _input, limit) => calendarPrunes(deps, limit)],
+  ['todo', async (deps, _input, limit) => todoPrunes(deps, limit)],
+  ['plan', async (deps, _input, limit) => planPrunes(deps, limit)],
 ];
 
 // No Graph call: a prune reads the states of the knowledge base and deletes what they say is old. A
