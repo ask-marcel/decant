@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import type { CalendarEvent, Occurrence } from '../domain/calendar-event.ts';
+import type { Change } from '../domain/change-row.ts';
 import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import type { CalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -52,6 +54,23 @@ const occurrence = (over: Partial<Occurrence> = {}): Occurrence => ({
   ...over,
 });
 
+type Recorder = { readonly rows: Change[]; readonly agendaAtRecord: Array<string | undefined>; readonly record: RecordChanges };
+
+const recorder = (files: FilesFake, refused?: StepError): Recorder => {
+  const rows: Change[] = [];
+  const agendaAtRecord: Array<string | undefined> = [];
+  return {
+    rows,
+    agendaAtRecord,
+    record: async (changes) => {
+      agendaAtRecord.push(files.written.get(AGENDA));
+      if (refused !== undefined) return err(refused);
+      rows.push(...changes);
+      return ok(undefined);
+    },
+  };
+};
+
 type Run = {
   readonly changed?: ReadonlyArray<CalendarEvent>;
   readonly occurrences?: ReadonlyArray<Occurrence>;
@@ -90,6 +109,18 @@ const lines = (text: string | undefined): ReadonlyArray<unknown> =>
     .split('\n')
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line));
+
+// The series written and its agenda taken the day before, then a run with the occurrences of now:
+// the rows of the second run.
+const rowsAfter = async (before: ReadonlyArray<Occurrence>, now: ReadonlyArray<Occurrence>): Promise<ReadonlyArray<Change>> => {
+  const files = createFilesFake();
+  await sync(files, { changed: [event()], occurrences: before, at: '2026-09-11T14:00:00Z' });
+  const seen = recorder(files);
+  await sync(files, { occurrences: now, record: seen.record });
+  return seen.rows;
+};
+
+const CHANGED = '2026-09-11T16:00:00Z';
 
 describe('the agenda of the calendar', () => {
   it('a run writes one line for each occurrence from 7 days before the run to 14 days after it, each with the note of its series or of its event', async () => {
@@ -135,6 +166,71 @@ describe('the agenda of the calendar', () => {
     await sync(files, { occurrences: [occurrence({ seriesMasterId: 'elsewhere' })] });
 
     expect(lines(files.written.get(AGENDA))).toEqual([expect.objectContaining({ event_id: 'occ-14', series_id: 'elsewhere', note: null })]);
+  });
+
+  it('an occurrence whose time changed since the last agenda gives an updated row with time and the note of its series', async () => {
+    const rows = await rowsAfter([occurrence()], [occurrence({ start: '2026-09-14T11:00:00Z', end: '2026-09-14T12:00:00Z', lastModified: CHANGED })]);
+
+    expect(rows).toEqual([{ sourceKind: 'calendar', source: 'Calendar', key: 'occ-14', kind: 'updated', what: ['time'], who: 'unknown', when: CHANGED, path: SERIES_NOTE }]);
+  });
+
+  it('an occurrence that was cancelled gives an updated row with status', async () => {
+    const rows = await rowsAfter([occurrence()], [occurrence({ cancelled: true, lastModified: CHANGED })]);
+
+    expect(rows.map((row) => [row.key, row.kind, row.what])).toEqual([['occ-14', 'updated', ['status']]]);
+  });
+
+  it('an occurrence gone from a day the two agendas share gives a removed row', async () => {
+    const rows = await rowsAfter([occurrence()], []);
+
+    expect(rows).toEqual([{ sourceKind: 'calendar', source: 'Calendar', key: 'occ-14', kind: 'removed', what: [], who: 'unknown', path: SERIES_NOTE }]);
+  });
+
+  it('occurrences that come into the range or go out of it as the days pass give no row', async () => {
+    const files = createFilesFake();
+    await sync(files, { changed: [event()], occurrences: [occurrence({ id: 'occ-07', start: '2026-09-07T09:00:00Z', end: '2026-09-07T10:00:00Z' })], at: '2026-09-12T14:00:00Z' });
+    const seen = recorder(files);
+
+    await sync(files, { occurrences: [occurrence({ id: 'occ-28', start: '2026-09-28T09:00:00Z', end: '2026-09-28T10:00:00Z' })], record: seen.record, at: '2026-09-15T14:00:00Z' });
+
+    expect(seen.rows).toStrictEqual([]);
+  });
+
+  it('an occurrence that has an event row in the same run gives no second row', async () => {
+    const single = event({ id: 'a', subject: 'Offsite planning', kind: 'singleInstance', recurrence: '', start: '2026-09-15T07:00:00Z', end: '2026-09-15T08:00:00Z' });
+    const before = occurrence({ id: 'a', seriesMasterId: undefined, start: '2026-09-15T07:00:00Z', end: '2026-09-15T08:00:00Z' });
+    const files = createFilesFake();
+    await sync(files, { changed: [event(), single], occurrences: [before], at: '2026-09-11T14:00:00Z' });
+    const seen = recorder(files);
+
+    const moved = { start: '2026-09-15T09:00:00Z', end: '2026-09-15T10:00:00Z', lastModified: CHANGED };
+    await sync(files, { changed: [{ ...single, ...moved }], occurrences: [{ ...before, ...moved }], record: seen.record });
+
+    expect(seen.rows.map((row) => [row.key, row.kind, row.what])).toEqual([['a', 'updated', ['time']]]);
+  });
+
+  it('the first agenda gives no row', async () => {
+    const files = createFilesFake();
+    const seen = recorder(files);
+
+    await sync(files, { occurrences: [occurrence()], record: seen.record });
+
+    expect(seen.agendaAtRecord).toStrictEqual([]);
+    expect(files.written.has(AGENDA)).toBe(true);
+  });
+
+  it('the rows of the agenda are on disk before the agenda changes, and a refused row keeps the earlier agenda', async () => {
+    const files = createFilesFake();
+    await sync(files, { changed: [event()], occurrences: [occurrence()], at: '2026-09-11T14:00:00Z' });
+    const earlier = files.written.get(AGENDA);
+    const refused: StepError = { step: 'recordChanges', cause: 'write-failed', message: 'the disk is full' };
+    const seen = recorder(files, refused);
+
+    const { outcome } = await sync(files, { occurrences: [occurrence({ cancelled: true })], record: seen.record });
+
+    expect(seen.agendaAtRecord).toEqual([earlier]);
+    expect(outcome).toEqual({ ok: false, error: refused });
+    expect(files.written.get(AGENDA)).toBe(earlier);
   });
 
   it('a calendar view that will not read keeps the earlier agenda, and the report and the log name it', async () => {

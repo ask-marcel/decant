@@ -1,7 +1,7 @@
 import { relative as pathBetween } from 'node:path/posix';
 import { renderEventAttachment, renderEventDocument } from '../domain/calendar-document.ts';
 import type { EventAttachmentLink, RenderEventInput } from '../domain/calendar-document.ts';
-import { AGENDA_FILE, agendaEntries, agendaRange, agendaText } from '../domain/agenda.ts';
+import { AGENDA_FILE, agendaChanges, agendaEntries, agendaRange, agendaText, parseAgenda } from '../domain/agenda.ts';
 import type { CalendarEvent, EventChange } from '../domain/calendar-event.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
@@ -426,13 +426,21 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
 
 // `rows` wait for the next state save, which hands them over first: a row is on disk before the state
 // that stops the next run from giving it again.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: CalendarState; readonly rows: ReadonlyArray<Change> };
+// `given` holds the key of each row of the run, recorded or not.
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: CalendarState;
+  readonly rows: ReadonlyArray<Change>;
+  readonly given: ReadonlyArray<string>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
+  given: [...carried.given, ...results.flatMap((done) => (done.rows ?? []).map((row) => row.key))],
 });
 
 const save = async (deps: SyncCalendarDeps, input: SyncCalendarInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
@@ -522,18 +530,23 @@ const cursorAfter = (done: Progressing, deltaLink: string | undefined, since: st
   done.summary.failed > 0 ? done.state : withCursor({ ...done.state, since }, deltaLink);
 
 // The agenda is not the state: an agenda that cannot be read or written is a failure in the report,
-// and the events of the run stay saved.
+// and the events of the run stay saved. The rows of the agenda go to the change file before the new
+// agenda goes on disk, so a run killed between the two gives them again.
 const agendaFailed = (deps: SyncCalendarDeps, event: string, error: { readonly kind: string; readonly message: string }): ReadonlyArray<ReportEntry> => {
   deps.logger.warn(event, { cause: error.kind });
   return [{ path: AGENDA_FILE, reason: error.message }];
 };
 
-const writeAgenda = async (deps: SyncCalendarDeps, done: Progressing): Promise<Result<ReadonlyArray<ReportEntry>, StepError>> => {
+const writeAgenda = async (deps: SyncCalendarDeps, input: SyncCalendarInput, done: Progressing): Promise<Result<ReadonlyArray<ReportEntry>, StepError>> => {
   const range = agendaRange(deps.clock.nowIso());
   const read = await deps.reader.occurrences(range.start, range.end);
   if (!read.ok) return ok(agendaFailed(deps, 'agenda.unread', read.error));
   const path = `${calendarRoot(deps.kbRoot)}/${AGENDA_FILE}`;
   const current = agendaEntries(read.value, done.state, deps.kbRoot);
+  const earlier = await deps.files.readText(path);
+  const rows = earlier.ok ? agendaChanges({ previous: parseAgenda(earlier.value), current, range, given: new Set(done.given) }) : [];
+  const recorded = await recordRows(input.recordChanges, rows);
+  if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(path, agendaText(current));
   return ok(written.ok ? [] : agendaFailed(deps, 'agenda.failed', written.error));
 };
@@ -547,7 +560,7 @@ const finish = async (
 ): Promise<Result<SourceRun, StepError>> => {
   const saved = await save(deps, input, { ...done, state: cursorAfter(done, deltaLink, input.since) });
   if (!saved.ok) return saved;
-  const agenda = await writeAgenda(deps, done);
+  const agenda = await writeAgenda(deps, input, done);
   if (!agenda.ok) return agenda;
   const summary = { ...done.summary, failed: done.summary.failed + agenda.value.length };
   const notes = withGaveUp(
@@ -591,7 +604,7 @@ export const createSyncCalendar =
     deps.logger.info('calendar.delta', { changed: ids.length, removed: delta.value.changes.length - ids.length });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     deps.progress.start(ids.length, CALENDAR_NAME);
-    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [] }, gone), ids, RELINK_NONE);
+    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), ids, RELINK_NONE);
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;

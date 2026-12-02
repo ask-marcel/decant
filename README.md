@@ -1025,6 +1025,8 @@ series has a line of its own. The lines are in the order of their start.
 - `start` and `end` are UTC.
 - `note` is the note of the event, or of its series for an occurrence, relative to `kb/`. It is
   `null` when `kb/` has no note for it, for example an event before the date from How far back.
+- An occurrence that changed or that was cancelled since the last agenda gives a change row (see What
+  changed in each run).
 - If decant cannot read the occurrences, it keeps the earlier file, and the `_sync-report.md` of the
   calendar names `_agenda.jsonl` as failed. A dry run writes no agenda.
 
