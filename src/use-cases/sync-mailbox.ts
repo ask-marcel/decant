@@ -43,6 +43,7 @@ import {
   withTitles,
 } from '../domain/mail-state.ts';
 import { widens } from '../domain/sync-window.ts';
+import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -288,6 +289,8 @@ type Conversation = {
   readonly oldest: string;
   readonly subject: string;
   readonly marks: ReadonlyArray<SweptMarks>;
+  // An open follow-up flag or an unsent draft among its messages: a cause to bring a pruned thread back.
+  readonly live: boolean;
 };
 
 // Ordered rather than compared in place. `inReceivedOrder` already settles a tie by message id, so
@@ -303,6 +306,7 @@ const conversationOf = (id: string, first: MailMessage, rest: ReadonlyArray<Mail
     oldest: earliest.id,
     subject: earliest.subject,
     marks: ordered.map((message) => ({ id: message.id, ...marksOf(message), isRead: message.isRead, modified: message.modified })),
+    live: ordered.some((message) => message.flag === 'flagged' || message.isDraft === true),
   };
 };
 
@@ -407,7 +411,7 @@ const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders:
 const sweptFrom = (deps: SyncMailboxDeps, state: MailboxState, since: string | undefined): MailboxState => {
   if (!widens(state.since, since)) return state;
   deps.logger.info('mail.widened', { from: state.since, to: since ?? 'all' });
-  return withoutCursors(state);
+  return withoutPruneMark(withoutCursors(state));
 };
 
 // What the sweep brought back, the threads to write again whatever it brought, and the threads that
@@ -425,8 +429,13 @@ const recorded = (state: MailboxState, conversationId: string): boolean => {
 // since the thread was written or came back under a new id, which is how Graph reports a message
 // moved to another folder: the day narrows which conversations come in, not what happens to one
 // already in.
+// A conversation the state does not hold, whose last message is before the day of the last prune and
+// that nothing keeps live, is one a prune deleted or would delete now: a whole read does not bring it
+// back. A new message, an open flag or a draft does.
 const dirtyOf = (state: MailboxState, messages: ReadonlyArray<MailMessage>, since: string | undefined): ReadonlyArray<Conversation> => {
-  const fresh = conversationsOf(messages, since).filter((conversation) => needsRender(state, conversation.id, conversation.messageIds));
+  const fresh = conversationsOf(messages, since).filter(
+    (conversation) => needsRender(state, conversation.id, conversation.messageIds) && (recorded(state, conversation.id) || !prunedAway(state.prunedBefore, conversation.last, conversation.live))
+  );
   const taken = new Set(fresh.map((conversation) => conversation.id));
   const changed = (conversation: Conversation): boolean => needsRender(state, conversation.id, conversation.messageIds) || marksChanged(state, conversation.id, conversation.marks);
   const held = conversationsOf(messages, undefined).filter((conversation) => !taken.has(conversation.id) && recorded(state, conversation.id) && changed(conversation));
