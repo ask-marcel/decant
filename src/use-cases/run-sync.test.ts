@@ -135,6 +135,7 @@ const run = async (
     reader,
     syncGroup: async (input) => {
       groupRuns.push(input.group.name);
+      rowsHandedTo.push({ source: input.group.name, recordChanges: input.recordChanges });
       reached.push({ kind: 'group', since: input.since });
       if (fails('group')) return busy('group');
       return ok({ ...SOURCE_RUN, id: input.group.id, source: input.group.name });
@@ -2026,5 +2027,11 @@ describe('the rows a run records as it goes', () => {
       { source: 'Tasks', recordChanges },
       { source: 'Offsite 2026', recordChanges },
     ]);
+  });
+  it('a group inbox gets the place to record its rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const group = { id: '0d3b-group', name: 'Northwind Leadership Team', mail: 'NorthwindLeadershipTeam@example.com' };
+    const { rowsHandedTo } = await run([], { groupId: '0d3b-group', recordChanges }, { groups: [group] });
+    expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership Team', recordChanges }]);
   });
 });

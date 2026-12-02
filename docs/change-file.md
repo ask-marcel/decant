@@ -122,12 +122,13 @@ A row has these fields only when its source writes them. A caller reads a missin
 
 | Field | Sources | Value |
 |---|---|---|
-| `thread_id` | mailbox | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
-| `new_message_ids` | mailbox, thread row | The Graph ids of the new messages. |
-| `removed_message_ids` | mailbox, thread row | The Graph ids of the messages that are gone. |
+| `thread_id` | mailbox, group | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
+| `new_message_ids` | mailbox and group, thread row | The Graph ids of the new messages. |
+| `removed_message_ids` | mailbox and group, thread row | The Graph ids of the messages that are gone. |
 | `message_id` | mailbox, mail row | The Graph id of the mail in its folder now. |
 | `folder` | mailbox | Thread row: the mail folder of the newest message of the thread. Mail row: the mail folder of the mail now. |
 | `previous_folder` | mailbox | Thread row: the mail folder of the newest message before this run, when it changed, else `null`. Mail row: the mail folder of the mail before the move. |
+| `group_id` | group | The Graph id of the group. |
 
 ## The mailbox rows
 
@@ -192,6 +193,28 @@ next time that decant writes it. After that, a read or an edit gives its row.
 
 - A mail with no `internetMessageId` has no key. When it moves, its thread gives one new id and one
   removed id, not a mail row.
+
+## The rows of a group inbox
+
+A group inbox gives the thread rows of the mailbox, with the same rules, and these differences:
+
+- `source` is the name of the group with ` (group inbox)`, as the summary line shows it.
+- `key` and `thread_id` are the id of the thread that decant gives. It comes from the Graph id of the
+  thread, which does not change.
+- `path` is relative to `kb/`, for example `Group inboxes/<group>/threads/<folder>/<note>.md`.
+- The ids in `new_message_ids` and `removed_message_ids` are the ids that decant gives each post:
+  `<group id>|<thread id>|<post id>`. The note shows this id under the heading of each post, on the
+  line `message_id`.
+- `who`: `me` when each new post comes from one of your addresses, `other` when one or more come from a
+  different person. If decant cannot read your addresses, each new post is from `other`.
+- A group inbox has no mail folders. Thus its rows have no `folder` and no `previous_folder`, and it
+  gives no mail rows.
+- `removed`: the group no longer lists the thread. The note went to
+  `kb/_archive/<day>/Group inboxes/...`.
+- Group threads have no delta in Graph. decant writes a thread again only when it has a new post. A
+  post that is gone from a thread gives `removed_message` only when decant writes the thread again.
+- The first run after the upgrade writes no thread again. A thread from before has the ids of its
+  posts, so its next row has the correct ids.
 
 ## The rows of the calendar, To Do and Planner
 

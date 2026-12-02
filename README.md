@@ -165,7 +165,7 @@ if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
 
 A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
-number. The mailbox, the calendar, the To Do lists and the Planner plans give rows. The fields,
+number. The mailbox, the group inboxes, the calendar, the To Do lists and the Planner plans give rows. The fields,
 their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
 
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
@@ -175,7 +175,8 @@ To do this, the calendar reads each event of `kb/Calendar/` one time.
 The mailbox gives a row for each thread that changed: a new or removed message, a flag, a category,
 an importance, a read, or an edited draft. It also gives a row for each mail that moved to a
 different folder, with the `Message-ID` of the mail as its key. `decant get "<key>"` writes the
-thread of that mail.
+thread of that mail. A group inbox gives the same thread rows, with the id of the group, and with no
+folder.
 
 ### Get one file or one mail conversation
 
