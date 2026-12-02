@@ -85,10 +85,13 @@ const TIME_START = 'YYYY-MM-DD '.length;
 // The hour is told where the knowledge base counts its days, the day being the note itself.
 const heading = (message: ChatMessage, zone: string): string => `### ${timeIn(message.sent, zone).slice(TIME_START)} · ${message.author}`;
 
+// The id the rows of the change file name the message by.
+const idLine = (message: ChatMessage): string => `message_id \`${message.id}\``;
+
 const messageBlock = (noted: NotedMessage, zone: string): string => {
   const text = withPictures(noted);
   const files = noted.files.map(fileLine).join('\n');
-  return [heading(noted.message, zone), text, files].filter((part) => part.length > 0).join('\n\n');
+  return [heading(noted.message, zone), idLine(noted.message), text, files].filter((part) => part.length > 0).join('\n\n');
 };
 
 // One day of one chat: who was in it, then each message under the hour it was written and who wrote

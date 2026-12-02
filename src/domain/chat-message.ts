@@ -15,6 +15,8 @@ export type ChatMessage = {
   // How many different pictures were pasted in it. The library hands them back in this order.
   readonly pictures: number;
   readonly webUrl: string;
+  // Whether the signed-in user wrote it. Absent when the read did not know who is signed in.
+  readonly mine?: boolean;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -89,13 +91,18 @@ export const chatMessageHtml = (raw: unknown): string | undefined => {
   return plain || content.length === 0 ? undefined : withMarkers(content).html;
 };
 
+// The substrate names the writer by an address that ends `8:orgid:<the Microsoft Entra id>`.
+const mineOf = (raw: unknown, ownId: string | undefined): Pick<ChatMessage, 'mine'> =>
+  ownId === undefined ? {} : { mine: readString(raw, 'from')?.endsWith(`:${ownId}`) === true };
+
 // An entry the client wrote (a call, a member added) carries an `event`. A message deleted in Teams
-// stays in the history with nothing in it, and is left out the same way.
-export const parseChatMessage = (raw: unknown): ChatMessage | undefined => {
+// stays in the history with nothing in it, and is left out the same way. `ownId` is the id of the
+// signed-in user, which tells their messages from the messages of others.
+export const parseChatMessage = (raw: unknown, ownId?: string): ChatMessage | undefined => {
   const id = readString(raw, 'id');
   if (id === undefined || readString(raw, 'event') !== undefined) return undefined;
   const body = bodyOf(raw);
   const files = filesOf(raw);
   if (body.text.length === 0 && files.length === 0 && body.pictures === 0) return undefined;
-  return { id, ...signedOf(raw), ...body, files };
+  return { id, ...signedOf(raw), ...body, files, ...mineOf(raw, ownId) };
 };

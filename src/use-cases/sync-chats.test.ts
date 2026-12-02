@@ -141,6 +141,8 @@ describe('syncing the Teams chats', () => {
         '',
         '### 09:00 · Li Wei',
         '',
+        'message_id `m2`',
+        '',
         'message m2',
         '',
       ].join('\n')
@@ -194,7 +196,7 @@ describe('syncing the Teams chats', () => {
 
     expect(second.reader.days).toEqual([`${BUDGET_ID}:2026-11-12`]);
     expect(second.summary.converted).toBe(1);
-    expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('### 11:00 · Jane Doe\n\nmessage m4\n');
+    expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('### 11:00 · Jane Doe\n\nmessage_id `m4`\n\nmessage m4\n');
     expect(first.files.written.get('kb/_archive/2026-11-14/Chats/Budget review/2026-11-13.md')).toBe(before);
     expect(writtenSince(first.files, mark)).not.toContain(`${ROOT}/Budget review/2026-11-12.md`);
     expect(stateOf(first.files).chats[BUDGET_ID]?.lastMessageAt).toBe('2026-11-13T11:00:00.0000000Z');
@@ -528,9 +530,9 @@ describe('the files shared in a chat', () => {
     const twin = /- \[Budget\.xlsx\]\(2026-11-13\/_linked\/(Budget[^)]+\.xlsx)\.md\)\n\n### 12:00/.exec(note)?.[1] ?? 'no second card';
     expect(notes.failed).toStrictEqual([]);
     expect(note).toContain(
-      'message m2\n\n- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md)\n\n### 11:00 · Jane Doe\n\nmessage m4\n\n- [Plan.docx](2026-11-13/_linked/Plan.docx.md)\n- [Budget.xlsx]('
+      'message m2\n\n- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md)\n\n### 11:00 · Jane Doe\n\nmessage_id `m4`\n\nmessage m4\n\n- [Plan.docx](2026-11-13/_linked/Plan.docx.md)\n- [Budget.xlsx]('
     );
-    expect(note.endsWith('### 12:00 · Jane Doe\n\nmessage m6\n')).toBe(true);
+    expect(note.endsWith('### 12:00 · Jane Doe\n\nmessage_id `m6`\n\nmessage m6\n')).toBe(true);
     expect(twin).not.toBe('Budget.xlsx');
     expect(files.written.get(`${LINKED}/${twin}.md`)).toContain('in_message: "2026-11-13T11:00:00.0000000Z"');
     expect(files.written.get(`${LINKED}/Plan.docx.md`)).toContain('in_message: "2026-11-13T11:00:00.0000000Z"');

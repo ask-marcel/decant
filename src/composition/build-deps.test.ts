@@ -245,7 +245,7 @@ describe('wiring the command together', () => {
     const first = await wiredOn(files).runSync({ command: 'sync', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, chat: 'budget', since: 'all' });
 
     expect(first.ok && first.value.map((source) => source.source)).toEqual(['Chats']);
-    expect(files.written.get('kb/Chats/Budget review/2026-11-13.md')).toContain('### 09:00 · Jane Doe\n\nhello\n');
+    expect(files.written.get('kb/Chats/Budget review/2026-11-13.md')).toContain('### 09:00 · Jane Doe\n\nmessage_id `m1`\n\nhello\n');
     expect(JSON.parse(files.written.get('kb/Chats/.sync-state.json') ?? '{}').follow).toEqual([chatId]);
     expect(JSON.parse(files.written.get('kb/Chats/.sync-cursor.json') ?? '{}').cursor).toEqual({ lastRun: '2026-11-14T01:00:00Z' });
 

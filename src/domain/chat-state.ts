@@ -189,8 +189,9 @@ export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: s
   return reads;
 };
 
-// What the note of a day was made from. A message edited, added or deleted changes it.
-export const dayHash = (messages: ReadonlyArray<ChatMessage>): string => idHash(JSON.stringify(messages));
+// What the note of a day was made from. A message edited, added or deleted changes it. Who wrote a
+// message is left out: the hash stays what it was before decant kept it, so no day is made again for it.
+export const dayHash = (messages: ReadonlyArray<ChatMessage>): string => idHash(JSON.stringify(messages, (key: string, value: unknown) => (key === 'mine' ? undefined : value)));
 
 // What a read comes to for a chat: the days to write, and the days filed that it no longer holds.
 export type DayWork = { readonly write: ReadonlyArray<DayMessages>; readonly gone: ReadonlyArray<string> };

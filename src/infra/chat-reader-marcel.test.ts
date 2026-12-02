@@ -134,7 +134,7 @@ describe('reading Teams chats through the ask-marcel library', () => {
       ['1', 'first'],
       ['2', 'second'],
     ]);
-    expect(recorded).toEqual([
+    expect(recorded.filter((call) => call.name === 'list-teams-chat-history')).toEqual([
       { name: 'list-teams-chat-history', params: { chatId: '19:aaa@thread.v2', skipSystem: 'true', maxContentChars: '1000000', since: '2026-11-01T00:00:00Z' } },
       {
         name: 'list-teams-chat-history',
@@ -148,11 +148,37 @@ describe('reading Teams chats through the ask-marcel library', () => {
     const failing = readerFor({ 'list-teams-chat-history': [err({ kind: 'transient', message: 'timeout' })] });
 
     expect(await whole.reader.messages('19:aaa@thread.v2')).toEqual({ ok: true, value: [] });
-    expect(whole.recorded.map((call) => call.params)).toEqual([
+    expect(whole.recorded.filter((call) => call.name === 'list-teams-chat-history').map((call) => call.params)).toEqual([
       { chatId: '19:aaa@thread.v2', skipSystem: 'true', maxContentChars: '1000000' },
       { chatId: '19:aaa@thread.v2', skipSystem: 'true', maxContentChars: '1000000', syncState: 'same' },
     ]);
     expect(await failing.reader.messages('19:aaa@thread.v2')).toEqual({ ok: false, error: { kind: 'transient', message: 'timeout' } });
+  });
+
+  it('a message says whether you wrote it, and who is signed in is asked once for the chats and the messages', async () => {
+    const yours = { ...substrateMessage('1', '<p>mine</p>'), from: 'https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:0000-me' };
+    const theirs = { ...substrateMessage('2', '<p>theirs</p>'), from: 'https://emea.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:0000-jane' };
+    const { reader, recorded } = readerFor({ 'get-current-user': [ME], 'list-teams-chat-history': [ok({ messages: [yours, theirs], hasMore: false })] });
+
+    await reader.listChats();
+    const messages = await reader.messages('19:aaa@thread.v2');
+
+    expect(messages.ok && messages.value.map((message) => [message.id, message.mine])).toEqual([
+      ['1', true],
+      ['2', false],
+    ]);
+    expect(recorded.filter((call) => call.name === 'get-current-user')).toEqual([{ name: 'get-current-user', params: { select: 'id' } }]);
+  });
+
+  it('a read that cannot learn who is signed in still reads, and its messages do not say whose they are', async () => {
+    const { reader } = readerFor({
+      'get-current-user': [err({ kind: 'transient', message: 'timeout' })],
+      'list-teams-chat-history': [ok({ messages: [substrateMessage('1', '<p>hello</p>')], hasMore: false })],
+    });
+
+    const messages = await reader.messages('19:aaa@thread.v2');
+
+    expect(messages.ok && messages.value.map((message) => [message.id, message.mine])).toEqual([['1', undefined]]);
   });
 
   it('a message written before the day asked for, which Teams hands back all the same, is left out', async () => {
