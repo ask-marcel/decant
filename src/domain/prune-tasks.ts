@@ -1,0 +1,77 @@
+import type { Change } from './change-row.ts';
+import { relativeTo } from './index-page.ts';
+import { linkDestination } from './markdown-link.ts';
+import type { PlanTask } from './planner.ts';
+import type { PruneUnit } from './prune-mail.ts';
+import type { ItemAge } from './prune-mark.ts';
+import { keepKey } from './prune-rule.ts';
+import type { UnitFacts } from './prune-rule.ts';
+import type { TodoTask } from './todo-task.ts';
+
+const COMPLETED = 'completed';
+
+// A task as a source records it: its note, the version it was written at, and its marks.
+type TaskRecordLike = { readonly file: string; readonly lastModified?: string; readonly marks?: Readonly<Partial<Record<string, string>>> };
+
+// What a To Do or Planner state keeps of the age of a task: the day it was completed, and whether it
+// repeats.
+export const todoAge = (task: TodoTask): ItemAge => ({ ...(task.completed.length > 0 ? { completed: task.completed } : {}), ...(task.repeats === true ? { repeats: true } : {}) });
+
+export const planAge = (task: PlanTask): ItemAge => (task.completed.length > 0 ? { completed: task.completed } : {});
+
+// The ages of every task listed this run, and no others.
+export const agesOf = <T extends { readonly id: string }>(tasks: ReadonlyArray<T>, age: (task: T) => ItemAge): Readonly<Record<string, ItemAge>> =>
+  Object.fromEntries(tasks.map((task) => [task.id, age(task)] as const).toSorted(([left], [right]) => (left < right ? -1 : 1)));
+
+type Done = (record: TaskRecordLike) => boolean | undefined;
+
+// A task is live while it is not done or while it repeats; done, it is aged by the day it was completed.
+// A record with no marks, or a done task with no day, has an age decant cannot tell.
+const factsOf = (key: string, record: TaskRecordLike, age: ItemAge | undefined, done: Done): UnitFacts => {
+  const finished = done(record);
+  if (finished === undefined) return { key, unknown: 'state not known' };
+  const activity = record.lastModified === undefined || record.lastModified.length === 0 ? {} : { activity: record.lastModified };
+  if (age?.repeats === true) return { key, live: 'repeats', ...activity };
+  if (!finished) return { key, live: 'not completed', ...activity };
+  return age?.completed === undefined ? { key, unknown: 'date not known' } : { key, age: age.completed };
+};
+
+const todoDone: Done = (record) => (record.marks?.['status'] === undefined ? undefined : record.marks['status'] === COMPLETED);
+
+const planDone: Done = (record) => (record.marks?.['status'] === undefined ? undefined : record.marks['status'] === '100');
+
+export type TaskSource = { readonly sourceKind: 'todo' | 'plan'; readonly source: string; readonly kbRoot: string };
+
+const unitsOf = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages: Readonly<Record<string, ItemAge>> | undefined, done: Done): ReadonlyArray<PruneUnit> =>
+  Object.entries(tasks).map(([id, record]) => {
+    const row: Change = { sourceKind: where.sourceKind, source: where.source, key: id, kind: 'pruned', what: [], who: 'unknown', path: relativeTo(where.kbRoot, record.file) };
+    return { facts: factsOf(keepKey(where.sourceKind, where.source, id), record, ages?.[id], done), note: row.path ?? '', files: [record.file], row, ageLabel: 'completed' };
+  });
+
+export const todoUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Readonly<Record<string, ItemAge>>): ReadonlyArray<PruneUnit> =>
+  unitsOf(where, tasks, ages, todoDone);
+
+export const planUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Readonly<Record<string, ItemAge>>): ReadonlyArray<PruneUnit> =>
+  unitsOf(where, tasks, ages, planDone);
+
+// What says whether a listed task that the state does not hold is one a prune deleted or would delete
+// now: done, not repeating, and completed before the mark.
+export const prunedTodo = (task: TodoTask): { readonly age?: string; readonly live: boolean } => ({
+  live: task.status !== COMPLETED || task.repeats === true,
+  ...(task.completed.length > 0 ? { age: task.completed } : {}),
+});
+
+export const prunedPlanTask = (task: PlanTask): { readonly age?: string; readonly live: boolean } => ({
+  live: task.percentComplete < 100,
+  ...(task.completed.length > 0 ? { age: task.completed } : {}),
+});
+
+// A page that lists notes, without each line that links to one of these. `links` are relative to the
+// folder of the page, as the page writes them.
+export const withoutLinesTo = (page: string, links: ReadonlyArray<string>): string => {
+  const marks = links.map((link) => `](${linkDestination(link)})`);
+  return page
+    .split('\n')
+    .filter((line) => !marks.some((mark) => line.includes(mark)))
+    .join('\n');
+};
