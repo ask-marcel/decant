@@ -79,12 +79,15 @@ export const unstuck = (ledger: AsideLedger, paths: ReadonlyArray<string>): Asid
 // later, so no run moves it.
 const UNCHECKED = '. It would not read when it stuck, so no run moves it';
 
+// A file a prune could not delete is owed a delete, not a move.
+const TO_DELETE = '. A prune deleted its note: the next run deletes this file';
+
 // For the report of the run: each file as the knowledge base names it, with why it would not move
 // and since when, the day told in the zone the knowledge base counts its days in.
 export const stuckNotes = (stuck: ReadonlyArray<StuckFile>, kbRoot: string, zone: string): ReadonlyArray<ReportEntry> =>
   stuck.map((entry) => ({
     path: entry.path.startsWith(`${kbRoot}/`) ? entry.path.slice(kbRoot.length + 1) : entry.path,
-    reason: `${entry.cause} (since ${dayIn(entry.since, zone)})${entry.digest === undefined ? UNCHECKED : ''}`,
+    reason: `${entry.cause} (since ${dayIn(entry.since, zone)})${entry.digest === undefined ? UNCHECKED : ''}${entry.action === 'delete' ? TO_DELETE : ''}`,
   }));
 
 // A listed file that holds other content now is not the one that would not move. It leaves the list,

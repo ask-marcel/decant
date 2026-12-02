@@ -79,6 +79,18 @@ describe('files that a prune could not delete', () => {
     expect(ledgerOf(files.written.get(LEDGER))).toEqual({});
   });
 
+  it('are named in the report of the run as files the next run deletes', async () => {
+    const owed = { [NOTE]: { cause: 'write-failed: EBUSY', since: '2026-12-01T09:00:00Z', digest: digestOf('the budget'), action: 'delete' } };
+    const { ledger } = setUp({ texts: { [LEDGER]: JSON.stringify(owed), [NOTE]: 'the budget' } });
+
+    expect((await ledger('2026-12-02T09:00:00Z').stuck()).files).toEqual([
+      {
+        path: 'Mailbox/threads/2026-09-01-a3f9c1e0d2-budget/budget.md',
+        reason: 'write-failed: EBUSY (since 2026-12-01). A prune deleted its note: the next run deletes this file',
+      },
+    ]);
+  });
+
   it('stay in the ledger when the run has no way to delete a file', async () => {
     const owed = { [NOTE]: { cause: 'write-failed: EBUSY', since: '2026-12-01T09:00:00Z', digest: digestOf('the budget'), action: 'delete' } };
     const files = createFilesFake({ texts: { [LEDGER]: JSON.stringify(owed), [NOTE]: 'the budget' } });
