@@ -337,6 +337,20 @@ gives one row for each file that a run converts, moves or removes.
   a part that it could not read before. A folder and the `.pod` file of a Loop workspace give no
   row.
 
+### The first run of a library after the ids
+
+The note of a file has `item_id` and `drive_id` in its front matter. A note from a version before
+the ids does not have them. The first run of each library after the upgrade adds the two ids to
+the front matter of each note on disk. It takes the ids from the state of the library, so it
+downloads no file and converts no file. This run gives no row for these notes.
+
+- decant does not change a note that already has `item_id`, or a note whose front matter it cannot
+  read.
+- If decant cannot write a note, the report of the library names the file as failed. The next run
+  tries again.
+- When all notes of a library have the ids, the state of the library holds `idsStamped: true`, and
+  decant does not do this again.
+
 ## How a source adds its rows
 
 1. Take `recordChanges` (type `RecordChanges`, `src/use-cases/ports/record-changes.ts`) in the

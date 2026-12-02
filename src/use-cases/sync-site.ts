@@ -31,6 +31,7 @@ import {
   withDrive,
 } from '../domain/site-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import type { FrontMatterField } from '../domain/front-matter.ts';
 import { forgetSwept, givenUp, nextFailure } from '../domain/retry-policy.ts';
 import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
@@ -53,6 +54,7 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
+import { stampIds } from './stamp-ids.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 export const STATE_FILE_NAME = '.sync-state.json';
@@ -299,8 +301,26 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES });
   const done = await processQueue(deps, input, drive, queued.value.state, statePath);
   if (!done.ok) return done;
-  const after = done.value.state.drives[drive.id];
-  return ok({ ...done.value, notes: mergeNotes(done.value.notes, { givenUp: givenUpNotes(after), gaveUp: gaveUpNotes(state.drives[drive.id], after) }) });
+  const stamped = await stampDrive(deps, drive.id, done.value);
+  const after = stamped.state.drives[drive.id];
+  return ok({ ...stamped, notes: mergeNotes(stamped.notes, { givenUp: givenUpNotes(after), gaveUp: gaveUpNotes(state.drives[drive.id], after) }) });
+};
+
+// The notes a library holds from before decant kept the ids get them one time, after its queue, from
+// the records, with no download. A note that will not write keeps the library owed for the next run.
+const stampDrive = async (deps: SyncSiteDeps, driveId: string, done: DriveOutcome): Promise<DriveOutcome> => {
+  const held = done.state.drives[driveId];
+  if (held === undefined || held.idsStamped === true) return done;
+  const owed = Object.entries(held.items).flatMap(([itemId, entry]) => {
+    const fields: ReadonlyArray<FrontMatterField> = [
+      ['item_id', itemId],
+      ['drive_id', driveId],
+    ];
+    return entry.outputs.filter((output) => output.endsWith('.md')).map((path) => ({ label: entry.path, path, fields }));
+  });
+  const failed = await stampIds(deps.files, owed);
+  if (failed.length > 0) return { ...done, summary: add(done.summary, { failed: failed.length }), notes: mergeNotes(done.notes, { failed }) };
+  return { ...done, state: withDrive(done.state, driveId, { ...held, idsStamped: true }) };
 };
 
 const givenUpEntries = (drive: DriveState | undefined): ReadonlyArray<readonly [string, RetryEntry]> => Object.entries(drive?.retry ?? {}).filter(([, entry]) => givenUp(entry));

@@ -8,7 +8,7 @@ import { serializeSiteState } from '../domain/site-state.ts';
 import type { ManifestEntry } from '../domain/worklist.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
-import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
+import type { DriveReaderFake, DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
@@ -39,14 +39,16 @@ const item = (over: Partial<DriveItem> = {}): DriveItem => ({
 const RECORDED: ManifestEntry = { path: 'Projets/Contrat.docx', cTag: 'c1', outputs: [`kb/${NOTE}`], modified: '2026-07-20T10:00:00Z' };
 
 // The library as the run before left it: one file, its note on disk.
-const known = (entry: ManifestEntry = RECORDED): Readonly<Record<string, string>> => ({
+const known = (entry: ManifestEntry = RECORDED, options: { readonly note?: string; readonly idsStamped?: boolean } = {}): Readonly<Record<string, string>> => ({
   [STATE_PATH]: serializeSiteState({
     version: 1,
     source: { kind: 'site', ...site },
     lastRun: '2026-07-22T09:00:00Z',
-    drives: { 'b!one': { name: 'Documents', deltaLink: 'cursor-1', pending: [], items: { '01ABC': entry }, retry: {} } },
+    drives: {
+      'b!one': { name: 'Documents', deltaLink: 'cursor-1', pending: [], items: { '01ABC': entry }, retry: {}, ...(options.idsStamped === true ? { idsStamped: true } : {}) },
+    },
   }),
-  ...Object.fromEntries(entry.outputs.map((output) => [output, 'the contract'])),
+  ...Object.fromEntries(entry.outputs.map((output) => [output, options.note ?? 'the contract'])),
 });
 
 // The rows the site hands over, and the state file as it stood at each hand-over.
@@ -67,10 +69,14 @@ const recorder = (files: FilesFake, refused?: StepError): Recorder => {
   };
 };
 
-type Run = { readonly files: FilesFake; readonly seen: Recorder; readonly result: Result<SourceRun, StepError> };
+type Run = { readonly files: FilesFake; readonly seen: Recorder; readonly result: Result<SourceRun, StepError>; readonly reader: DriveReaderFake };
 
-const sync = async (texts: Readonly<Record<string, string>>, reader: DriveReaderSeed, options: { readonly dryRun?: boolean; readonly refused?: StepError } = {}): Promise<Run> => {
-  const files = createFilesFake({ texts });
+const sync = async (
+  texts: Readonly<Record<string, string>>,
+  reader: DriveReaderSeed,
+  options: { readonly dryRun?: boolean; readonly refused?: StepError; readonly failWrites?: string } = {}
+): Promise<Run> => {
+  const files = createFilesFake({ texts, failWritesMatching: options.failWrites });
   const seen = recorder(files, options.refused);
   const drive = createDriveReaderFake(reader);
   const clock = createClockFake();
@@ -83,7 +89,7 @@ const sync = async (texts: Readonly<Record<string, string>>, reader: DriveReader
     dryRun: options.dryRun ?? false,
     recordChanges: seen.record,
   });
-  return { files, seen, result };
+  return { files, seen, result, reader: drive };
 };
 
 const swept = (items: ReadonlyArray<DriveItem>, failItems?: DriveReaderSeed['failItems']): DriveReaderSeed => ({
@@ -205,5 +211,44 @@ describe('who made the change to a file', () => {
     const { seen } = await sync({ ...known(), ...MAILBOX }, swept([renamed]));
 
     expect(seen.rows).toMatchObject([{ kind: 'moved', who: 'unknown' }]);
+  });
+});
+
+// The note of a file as a version before the ids wrote it.
+const OLD_NOTE = ['---', 'source: https://tenant.sharepoint.com/sites/X/Contrat.docx?web=1', 'path: Projets/Contrat.docx', '---', '', 'the contract', ''].join('\n');
+
+describe('the first run after the ids', () => {
+  it('a note written before the ids gets them from the record, with no download and no row', async () => {
+    const { files, seen, reader } = await sync(known(RECORDED, { note: OLD_NOTE }), swept([]));
+
+    expect(files.written.get(`kb/${NOTE}`)).toContain('path: Projets/Contrat.docx\nitem_id: "01ABC"\ndrive_id: b!one\n---\n\nthe contract\n');
+    expect(reader.calls.filter((call) => !call.startsWith('delta'))).toEqual(['members:contoso,1,2']);
+    expect(seen.rows).toHaveLength(0);
+  });
+
+  it('the library adds the ids one time only', async () => {
+    const { files } = await sync(known(RECORDED, { note: OLD_NOTE, idsStamped: true }), swept([]));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+
+  it('a note with no stamp that decant can read stays as it is', async () => {
+    const { files, result } = await sync(known(RECORDED, { note: 'the contract' }), swept([]));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe('the contract');
+    expect(result.ok && result.value.summary.failed).toBe(0);
+  });
+
+  it('a note that cannot be written is named as failed, and the next run tries again', async () => {
+    const { files, result } = await sync(known(RECORDED, { note: OLD_NOTE }), swept([]), { failWrites: 'Contrat.docx.md' });
+
+    expect(result.ok && result.value.notes.failed).toEqual([{ path: 'Projets/Contrat.docx', reason: `its note did not get its ids: cannot write kb/${NOTE}` }]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').drives['b!one'].idsStamped).toBeUndefined();
+  });
+
+  it('a dry run adds no id', async () => {
+    const { files } = await sync(known(RECORDED, { note: OLD_NOTE }), swept([]), { dryRun: true });
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
   });
 });
