@@ -23,14 +23,14 @@ import type { MailMessage } from '../domain/mail-message.ts';
 import { buildDeps } from './build-deps.ts';
 import { readConfig } from './config.ts';
 
-// Never interactive: a wired run that reached Microsoft through a reader left real would open a
+// The read client reaches nothing until its first Graph call. A test that reached Microsoft through a
+// reader left real would ask the token helper for a token, and in a terminal the helper can open a
 // browser to sign in, once per test that got there, and under mutation once per mutant.
-const configFor = (env: Readonly<Record<string, string | undefined>>): ReturnType<typeof readConfig> =>
-  readConfig({ env, interactive: false, timezone: '', machineTimezone: 'UTC' });
+const configFor = (env: Readonly<Record<string, string | undefined>>): ReturnType<typeof readConfig> => readConfig({ env, timezone: '', machineTimezone: 'UTC' });
 
 describe('reading the run configuration', () => {
   it('an empty environment writes to the default knowledge base folder and stays quiet', () => {
-    expect(configFor({})).toEqual({ logLevel: 'error', kbRoot: 'kb', interactive: false, timezone: 'UTC', convertTimeoutSeconds: 120 });
+    expect(configFor({})).toEqual({ logLevel: 'error', kbRoot: 'kb', timezone: 'UTC', convertTimeoutSeconds: 120 });
   });
 
   it('the environment can move the knowledge base and raise the log level', () => {
@@ -39,15 +39,15 @@ describe('reading the run configuration', () => {
 
   // `--out` is asked for on this run, so it wins over a folder the environment keeps for every run.
   it('a folder named for the run is where the knowledge base goes, over the environment', () => {
-    expect(readConfig({ env: { KB_ROOT: 'other-kb' }, out: 'export', interactive: true, timezone: '', machineTimezone: 'UTC' })).toMatchObject({ kbRoot: 'export' });
-    expect(readConfig({ env: {}, out: 'export', interactive: true, timezone: '', machineTimezone: 'UTC' })).toMatchObject({ kbRoot: 'export' });
+    expect(readConfig({ env: { KB_ROOT: 'other-kb' }, out: 'export', timezone: '', machineTimezone: 'UTC' })).toMatchObject({ kbRoot: 'export' });
+    expect(readConfig({ env: {}, out: 'export', timezone: '', machineTimezone: 'UTC' })).toMatchObject({ kbRoot: 'export' });
   });
 
   // Every path under the knowledge base is joined with `/`, so a Windows folder named with `\` would
   // leave one path holding both. Elsewhere a backslash is an ordinary character and is kept.
   it('on Windows, a folder named with backslashes is written with forward slashes, from the command line or the environment', () => {
     const on = (platform: string, out: string | undefined, env: Readonly<Record<string, string>>): ReturnType<typeof readConfig> =>
-      readConfig({ env, out, platform, interactive: true, timezone: '', machineTimezone: 'UTC' });
+      readConfig({ env, out, platform, timezone: '', machineTimezone: 'UTC' });
 
     expect(on('win32', 'C:\\Users\\me\\KB\\raw', {})).toMatchObject({ kbRoot: 'C:/Users/me/KB/raw' });
     expect(on('win32', undefined, { KB_ROOT: 'D:\\kb' })).toMatchObject({ kbRoot: 'D:/kb' });
@@ -57,7 +57,7 @@ describe('reading the run configuration', () => {
   // One folder has one name in the states: `./kb` and `kb/` are `kb`, so a run that names it so does
   // not rewrite every path the states record.
   it('a folder named with a leading `./` or a trailing slash is the same folder', () => {
-    const named = (out: string): string => readConfig({ env: {}, out, interactive: true, timezone: '', machineTimezone: 'UTC' }).kbRoot;
+    const named = (out: string): string => readConfig({ env: {}, out, timezone: '', machineTimezone: 'UTC' }).kbRoot;
 
     expect([named('./kb'), named('kb/'), named('././kb//'), named('/srv/kb-test/'), named('/')]).toEqual(['kb', 'kb', 'kb', '/srv/kb-test', '/']);
   });
@@ -67,23 +67,23 @@ describe('reading the run configuration', () => {
   it('the path budget is what Windows accepts less the folders in front of the knowledge base, and none without a way to resolve the folder', () => {
     const resolvePath = (path: string): string => `C:/Users/contoso-employee/Documents/KB/raw/${path}`;
 
-    expect(readConfig({ env: {}, out: 'office365', resolvePath, interactive: true, timezone: '', machineTimezone: 'UTC' })).toMatchObject({ pathBudget: 216 });
-    expect(readConfig({ env: {}, out: 'office365', interactive: true, timezone: '', machineTimezone: 'UTC' }).pathBudget).toBeUndefined();
+    expect(readConfig({ env: {}, out: 'office365', resolvePath, timezone: '', machineTimezone: 'UTC' })).toMatchObject({ pathBudget: 216 });
+    expect(readConfig({ env: {}, out: 'office365', timezone: '', machineTimezone: 'UTC' }).pathBudget).toBeUndefined();
   });
 
   // The zone a run was told to count in wins; with none given, the machine's own is what it gets.
   it('a zone named for the run is what its days are counted in', () => {
-    expect(readConfig({ env: {}, interactive: true, timezone: 'Asia/Shanghai', machineTimezone: 'Europe/Paris' })).toMatchObject({ timezone: 'Asia/Shanghai' });
+    expect(readConfig({ env: {}, timezone: 'Asia/Shanghai', machineTimezone: 'Europe/Paris' })).toMatchObject({ timezone: 'Asia/Shanghai' });
   });
 
   it('a run told no zone counts its days where the machine does', () => {
-    expect(readConfig({ env: {}, interactive: true, timezone: '', machineTimezone: 'Europe/Paris' })).toMatchObject({ timezone: 'Europe/Paris' });
+    expect(readConfig({ env: {}, timezone: '', machineTimezone: 'Europe/Paris' })).toMatchObject({ timezone: 'Europe/Paris' });
   });
 
   // One knowledge base counts its days in one zone: the zone it keeps wins over the machine's, and a
   // zone named for the run wins over both, since naming one is how a person moves it.
   it('a zone the knowledge base keeps is what its days are counted in, unless the run names another', () => {
-    const kept = { env: {}, interactive: true, storedTimezone: 'Asia/Shanghai', machineTimezone: 'Europe/Berlin' };
+    const kept = { env: {}, storedTimezone: 'Asia/Shanghai', machineTimezone: 'Europe/Berlin' };
 
     expect(readConfig({ ...kept, timezone: '' })).toMatchObject({ timezone: 'Asia/Shanghai' });
     expect(readConfig({ ...kept, timezone: 'Europe/Paris' })).toMatchObject({ timezone: 'Europe/Paris' });

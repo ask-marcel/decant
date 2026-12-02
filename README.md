@@ -99,8 +99,9 @@ To refresh everything already synced, without being asked anything:
 decant update
 ```
 
-That form is safe to schedule: it never opens a browser, and a lapsed sign-in ends the run with a
-clear message instead of waiting for input. Any other source that fails is named as it fails, listed
+That form is safe to schedule: with no terminal, it never opens a browser, and a lapsed sign-in
+ends the run with a clear message instead of waiting for input. In a terminal, the sign-in command
+can open a browser for a lapsed sign-in, for `sync`, `update` and `get` the same. Any other source that fails is named as it fails, listed
 in `kb/_sync-report.md` under the ones to try again, and passed over, so the sources after it are
 still refreshed.
 
