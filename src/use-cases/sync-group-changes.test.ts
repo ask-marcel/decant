@@ -116,6 +116,8 @@ const GONE: Seeds = {
   texts: { [`kb/${ROOT}/${NOTE}`]: '# Budget\n' },
 };
 
+const threadsIn = (state: string | undefined): Readonly<Record<string, unknown>> => (JSON.parse(state ?? '{}') as { threads?: Record<string, unknown> }).threads ?? {};
+
 describe('the rows a group inbox gives for the change file', () => {
   it('a new thread with a post of a colleague is added, with the group id and no mail folder, by another person', async () => {
     const { changes } = await changesOf({});
@@ -203,5 +205,40 @@ describe('the rows a group inbox gives for the change file', () => {
 
   it('a dry run gives no row', async () => {
     expect((await changesOf({ dryRun: true })).changes).toStrictEqual([]);
+  });
+});
+
+describe('the rows of a group inbox on disk before its state', () => {
+  it('the row of a new thread is recorded while the state file does not yet hold the thread, and the state holds it after', async () => {
+    const { changes, stateAtRecord, stateAfter } = await changesOf({});
+    expect(changes).toEqual([expect.objectContaining({ key: KEY, kind: 'added' })]);
+    expect(stateAtRecord).toHaveLength(1);
+    expect(threadsIn(stateAtRecord[0])[THREAD]).toBeUndefined();
+    expect(threadsIn(stateAfter)[THREAD]).toBeDefined();
+  });
+
+  it('the row of a thread gone is recorded while the state file still holds the thread', async () => {
+    const { stateAtRecord, stateAfter } = await changesOf(GONE);
+    expect(stateAtRecord).toHaveLength(1);
+    expect(threadsIn(stateAtRecord[0])[THREAD]).toBeDefined();
+    expect(threadsIn(stateAfter)[THREAD]).toBeUndefined();
+  });
+
+  it('a row that cannot be written stops the group inbox before its thread is saved', async () => {
+    const { result, stateAfter } = await changesOf({ refuseRows: true });
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(threadsIn(stateAfter)[THREAD]).toBeUndefined();
+  });
+
+  it('a row that cannot be written stops the group inbox before the next thread is written', async () => {
+    const older = thread({ id: 'AAQkAD-older', lastDelivered: '2026-07-19T08:00:00Z' });
+    const { rendered } = await changesOf({ listing: [thread(), older], refuseRows: true });
+    expect(rendered).toBe(1);
+  });
+
+  it('a row of a thread gone that cannot be written stops the group inbox before the state lets the thread go', async () => {
+    const { result, stateAfter } = await changesOf({ ...GONE, refuseRows: true });
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(threadsIn(stateAfter)[THREAD]).toBeDefined();
   });
 });
