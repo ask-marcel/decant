@@ -4,15 +4,30 @@ import type { MessageRecord } from './message-record.ts';
 import { draftChanged, mailKey, readChanged, sameMarks } from './message-record.ts';
 import { compareText } from './utilities/compare-text.ts';
 
-// The rows of the mailbox: one for each thread a run wrote, keyed by the thread id, which does not
-// change when a mail moves, and one for each mail that moved, keyed by its Message-ID. The contract
-// is `docs/change-file.md`.
-const SOURCE = { sourceKind: 'mailbox', source: 'Mailbox' } as const;
+// The rows of a source of threads: one for each thread a run wrote, keyed by the thread id, which
+// does not change when a mail moves, and one for each mail that moved, keyed by its Message-ID. The
+// mailbox and a group inbox give them. The contract is `docs/change-file.md`.
 
-const notePath = (record: ThreadRecord): string => `Mailbox/${record.file}`;
+// Which source the threads are in, and the folder of its notes relative to the knowledge base. Only
+// the mailbox has mail folders: a group inbox gives no folder fields and no mail rows.
+export type ThreadSource = {
+  readonly sourceKind: 'mailbox' | 'group';
+  readonly source: string;
+  readonly root: string;
+  readonly folders: boolean;
+};
+
+export const MAILBOX_SOURCE: ThreadSource = { sourceKind: 'mailbox', source: 'Mailbox', root: 'Mailbox', folders: true };
+
+const sourceOf = (source: ThreadSource): Pick<Change, 'sourceKind' | 'source'> => ({ sourceKind: source.sourceKind, source: source.source });
+
+const notePath = (source: ThreadSource, record: ThreadRecord): string => `${source.root}/${record.file}`;
 
 // The folder of the newest mail, which is where a reader finds the thread now.
 const folderOf = (record: ThreadRecord | undefined): string | null => record?.messages?.at(-1)?.folder ?? null;
+
+const foldersOf = (source: ThreadSource, folder: string | null, previous: string | null): Pick<Change, 'folder' | 'previousFolder'> =>
+  source.folders ? { folder, previousFolder: previous } : {};
 
 type Pair = { readonly before: MessageRecord; readonly after: MessageRecord };
 
@@ -108,14 +123,14 @@ const kindOf = (before: ThreadRecord | undefined, what: ReadonlyArray<ChangeWhat
   return what.length === 1 && what[0] === 'folder' ? 'moved' : 'updated';
 };
 
-const pathsOf = (before: ThreadRecord | undefined, after: ThreadRecord): Pick<Change, 'path' | 'previousPath'> => ({
-  path: notePath(after),
-  ...(before === undefined || before.file === after.file ? {} : { previousPath: notePath(before) }),
+const pathsOf = (source: ThreadSource, before: ThreadRecord | undefined, after: ThreadRecord): Pick<Change, 'path' | 'previousPath'> => ({
+  path: notePath(source, after),
+  ...(before === undefined || before.file === after.file ? {} : { previousPath: notePath(source, before) }),
 });
 
 // The row of one mail that moved: the folder before and after, under the key it keeps.
 const moveOf = (threadId: string, { before, after }: Pair, paths: Pick<Change, 'path' | 'previousPath'>): Change => ({
-  ...SOURCE,
+  ...sourceOf(MAILBOX_SOURCE),
   key: mailKey(after),
   kind: 'moved',
   what: ['folder'],
@@ -130,9 +145,15 @@ const moveOf = (threadId: string, { before, after }: Pair, paths: Pick<Change, '
 
 // The rows of a thread written: one for the thread when the write changed something besides a move,
 // then one for each mail that moved. None when the write changed none of its mails.
-export const threadChanges = (threadId: string, before: ThreadRecord | undefined, after: ThreadRecord, ownAddresses: ReadonlyArray<string>): ReadonlyArray<Change> => {
+export const threadChanges = (
+  source: ThreadSource,
+  threadId: string,
+  before: ThreadRecord | undefined,
+  after: ThreadRecord,
+  ownAddresses: ReadonlyArray<string>
+): ReadonlyArray<Change> => {
   const { what, added, removedIds, changed, moves } = diffOf(before, after);
-  const paths = pathsOf(before, after);
+  const paths = pathsOf(source, before, after);
   const folder = folderOf(after);
   const previous = folderOf(before);
   const thread: ReadonlyArray<Change> =
@@ -140,7 +161,7 @@ export const threadChanges = (threadId: string, before: ThreadRecord | undefined
       ? []
       : [
           {
-            ...SOURCE,
+            ...sourceOf(source),
             key: threadId,
             kind: kindOf(before, what),
             what,
@@ -150,25 +171,23 @@ export const threadChanges = (threadId: string, before: ThreadRecord | undefined
             threadId,
             newMessageIds: added.map((held) => held.id),
             removedMessageIds: removedIds,
-            folder,
-            previousFolder: before !== undefined && previous !== folder ? previous : null,
+            ...foldersOf(source, folder, before !== undefined && previous !== folder ? previous : null),
           },
         ];
-  return [...thread, ...moves.map((pair) => moveOf(threadId, pair, paths))];
+  return source.folders ? [...thread, ...moves.map((pair) => moveOf(threadId, pair, paths))] : thread;
 };
 
 // The row of a thread whose mails are all gone, with where its note went under the archive.
-export const threadRemoved = (threadId: string, before: ThreadRecord, archivePath: string | undefined): Change => ({
-  ...SOURCE,
+export const threadRemoved = (source: ThreadSource, threadId: string, before: ThreadRecord, archivePath: string | undefined): Change => ({
+  ...sourceOf(source),
   key: threadId,
   kind: 'removed',
   what: ['removed_message'],
   who: 'unknown',
-  path: notePath(before),
+  path: notePath(source, before),
   ...(archivePath === undefined ? {} : { archivePath }),
   threadId,
   newMessageIds: [],
   removedMessageIds: before.messageIds,
-  folder: folderOf(before),
-  previousFolder: null,
+  ...foldersOf(source, folderOf(before), null),
 });

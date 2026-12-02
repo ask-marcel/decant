@@ -67,7 +67,7 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { Change } from '../domain/change-row.ts';
-import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
+import { MAILBOX_SOURCE, threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 
 export const MAIL_STATE_FILE = '.sync-state.json';
 
@@ -545,7 +545,7 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
   const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) => owing(state, threadId, thread));
-  return { ...done, changes: threadChanges(threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses) };
+  return { ...done, changes: threadChanges(MAILBOX_SOURCE, threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses) };
 };
 
 // A thread whose messages are all gone. One written before goes under the archive whole and leaves
@@ -559,7 +559,7 @@ const emptied = async (deps: SyncMailboxDeps, state: MailboxState, threadId: str
     const gone = withoutThread(carried, threadId);
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
   };
-  const change = threadRemoved(threadId, known, aside.to === undefined ? undefined : relativeTo(deps.kbRoot, aside.to));
+  const change = threadRemoved(MAILBOX_SOURCE, threadId, known, aside.to === undefined ? undefined : relativeTo(deps.kbRoot, aside.to));
   return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] }, changes: [change] };
 };
 
