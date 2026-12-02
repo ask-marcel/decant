@@ -106,12 +106,28 @@ describe('the rows of the people directory', () => {
     expect(seen.rows).toEqual([{ ...COMMON, kind: 'added', what: [], path: NOTE }]);
   });
 
+  it('a new title gives an updated row for the role, at the same page', async () => {
+    const first = await sync({});
+
+    const { seen } = await sync(after(first), [{ ...JANE, title: 'Chief Operating Officer' }]);
+
+    expect(seen.rows).toEqual([{ ...COMMON, kind: 'updated', what: ['role'], path: NOTE }]);
+  });
+
   it('a new phone number gives an updated row for the content', async () => {
     const first = await sync({});
 
     const { seen } = await sync(after(first), [{ ...JANE, phones: ['+31 6 0000 0000'] }]);
 
     expect(seen.rows).toEqual([{ ...COMMON, kind: 'updated', what: ['content'], path: NOTE }]);
+  });
+
+  it('a new department and a new office give one updated row for the role and the content', async () => {
+    const first = await sync({});
+
+    const { seen } = await sync(after(first), [{ ...JANE, department: 'Finance', office: 'Rotterdam' }]);
+
+    expect(seen.rows).toEqual([{ ...COMMON, kind: 'updated', what: ['role', 'content'], path: NOTE }]);
   });
 
   it('a person that a run before the rows wrote gives an updated row for the content when their page changes', async () => {

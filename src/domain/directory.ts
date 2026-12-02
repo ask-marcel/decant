@@ -1,5 +1,7 @@
 import { renderFrontMatter, withFrontMatter } from './front-matter.ts';
 import type { FrontMatterField } from './front-matter.ts';
+import { contentMark } from './item-change.ts';
+import type { Marks } from './item-change.ts';
 import { linkDestination } from './markdown-link.ts';
 import { isColleague, personFingerprint } from './person.ts';
 import type { Person } from './person.ts';
@@ -53,6 +55,13 @@ export type FileOf = (id: string) => string | undefined;
 const linked = (name: string, file: string | undefined): string => (file === undefined ? name : `[${name}](${linkDestination(file)})`);
 
 const stated = (value: string): string | undefined => (value.length > 0 ? value : undefined);
+
+// The values of a page that a change row compares: the role (the title, the department and the
+// manager), and a hash of the rest that the page shows. A new link to a page changes neither.
+export const personMarks = (colleague: Colleague): Marks => ({
+  role: contentMark([colleague.person.title, colleague.person.department, colleague.person.manager?.name ?? '']),
+  content: contentMark([colleague.person.name, colleague.person.email, colleague.person.phones, colleague.person.office, colleague.teams, colleague.reports]),
+});
 
 const fieldsOf = (colleague: Colleague, syncedAt: string): ReadonlyArray<FrontMatterField> => [
   ['source', 'Microsoft 365 directory'],

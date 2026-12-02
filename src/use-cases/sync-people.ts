@@ -1,5 +1,5 @@
 import type { Change } from '../domain/change-row.ts';
-import { assembleDirectory, renderOrgChart, renderPersonDocument } from '../domain/directory.ts';
+import { assembleDirectory, personMarks, renderOrgChart, renderPersonDocument } from '../domain/directory.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { Colleague, FileOf } from '../domain/directory.ts';
@@ -177,8 +177,8 @@ const itemOf = (deps: SyncPeopleDeps, id: string): ItemOf => ({ sourceKind: 'peo
 const rowOf = (deps: SyncPeopleDeps, id: string, before: PersonRecord | undefined, record: PersonRecord, aside: SetAside): ReadonlyArray<Change> => {
   const row = writtenChange({
     item: itemOf(deps, id),
-    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint },
-    after: { file: record.file, version: record.fingerprint },
+    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint, ...(before.marks === undefined ? {} : { marks: before.marks }) },
+    after: { file: record.file, version: record.fingerprint, ...(record.marks === undefined ? {} : { marks: record.marks }) },
     archived: aside.moved[0]?.to,
   });
   return row === undefined ? [] : [row];
@@ -197,7 +197,7 @@ const writeOne = async (deps: SyncPeopleDeps, state: PeopleState, planned: Plann
   }
   const before = state.people[id];
   const aside = await archiveSuperseded(deps, before, file);
-  const record: PersonRecord = { file, name: colleague.person.name, fingerprint: colleague.fingerprint };
+  const record: PersonRecord = { file, name: colleague.person.name, fingerprint: colleague.fingerprint, marks: personMarks(colleague) };
   return {
     apply: (carried) => ({ ...withPerson(carried, id, record), retry: clearAttempt(carried.retry, id) }),
     counted: { converted: 1 },
