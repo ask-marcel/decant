@@ -21,8 +21,12 @@ import { placeDataPictures, placeImages } from './place-images.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 
+// What a conversion reads of one file: a library file through Graph, or a file of the disk with no
+// Graph call at all (`decant get <path>`).
+export type ConvertReader = Pick<DriveReader, 'markdown' | 'pdf' | 'bytes' | 'images' | 'localMarkdown' | 'localArchive'>;
+
 export type ConvertFileDeps = {
-  readonly reader: DriveReader;
+  readonly reader: ConvertReader;
   readonly files: Files;
   readonly clock: Clock;
   readonly logger: Logger;
