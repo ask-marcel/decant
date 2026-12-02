@@ -55,6 +55,9 @@ export type Change = {
   readonly chatId?: string;
   readonly day?: string;
   readonly editedMessageIds?: ReadonlyArray<string>;
+  // The Graph ids of the team and of the channel of a post.
+  readonly teamId?: string;
+  readonly channelId?: string;
 };
 
 export const RUNS_FOLDER = '_runs';
@@ -88,6 +91,8 @@ const SPECIFIC: ReadonlyArray<readonly [keyof Change, string]> = [
   ['chatId', 'chat_id'],
   ['day', 'day'],
   ['editedMessageIds', 'edited_message_ids'],
+  ['teamId', 'team_id'],
+  ['channelId', 'channel_id'],
 ];
 
 // One line of the change file: the common fields always, null when absent, then the fields of the
