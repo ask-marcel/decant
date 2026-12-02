@@ -86,10 +86,14 @@ export const reportHeading = (source: string): string => `# What did not reach t
 // The Graph code after it stays, for a report to the maintainer.
 const PERMANENT = /(^|: )permanent: /g;
 
+// The reason as a person reads it: in a report, and in the answer of `decant get`, which must give
+// the same words for the same failure.
+export const readableReason = (reason: string): string => reason.replaceAll(PERMANENT, '$1');
+
 // Two inline images of one conversation can carry the same name and be left out for the same
 // reason. Repeating the line tells the reader nothing the count above has not already said.
 const list = (title: string, entries: ReadonlyArray<ReportEntry>): ReadonlyArray<string> => {
-  const lines = [...new Set(entries.map((entry) => `- ${entry.path}: ${entry.reason.replaceAll(PERMANENT, '$1')}`))];
+  const lines = [...new Set(entries.map((entry) => `- ${entry.path}: ${readableReason(entry.reason)}`))];
   return lines.length === 0 ? [] : ['', title, ...lines];
 };
 

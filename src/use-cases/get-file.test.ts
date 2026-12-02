@@ -132,6 +132,13 @@ describe('getting one file by its address', () => {
     expect(got.ok === false && got.error).toMatchObject({ step: 'convert', cause: 'failed' });
   });
 
+  // A sync report drops the kind of a Graph error. A get says the same words.
+  it('a file whose conversion is stopped says why in the words of a sync report, with no kind of error in front', async () => {
+    const { got } = await get({ failItems: { '01QBR': { kind: 'permanent', message: 'the conversion took longer than 1 s and was stopped' } } });
+
+    expect(got).toEqual({ ok: false, error: { step: 'convert', cause: 'failed', message: 'the conversion took longer than 1 s and was stopped' } });
+  });
+
   // Windows answers a path too long with ENOENT, and the write adds the path and its length. A get
   // in a long export folder is not refused at the start: this message is what it gets instead.
   it('a file whose note is too long for Windows fails at convert, with the path and the length the write gave', async () => {
