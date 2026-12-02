@@ -1,6 +1,6 @@
 import type { Result } from '../domain/result.ts';
 import { err } from '../domain/result.ts';
-import type { Files, FilesError } from './ports/files.ts';
+import type { Files, FilesError, RemoveFile } from './ports/files.ts';
 
 // A path names a place inside the knowledge base when it is the folder itself or starts with it and a
 // slash, and when no segment after the folder climbs back out: `kb-old/` sits beside `kb/`, and `..`
@@ -30,3 +30,10 @@ export const withinKb = (files: Files, kbRoot: string): Files => ({
     return stray === undefined ? files.move(from, to) : unwritable(kbRoot, stray);
   },
 });
+
+// The same bound for a delete: a path outside the knowledge base, or one that climbs out of it, deletes
+// nothing. The disk under it also follows each link of the folder, which this text check cannot see.
+export const removableWithinKb = (remove: RemoveFile, kbRoot: string): RemoveFile => {
+  const guarded: RemoveFile = async (path) => (inside(kbRoot, path) ? remove(path) : unwritable(kbRoot, path));
+  return guarded;
+};
