@@ -43,6 +43,13 @@ import { appendTextAt, createBunFiles, removeFolderAt } from '../infra/files-bun
 import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-reader.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createRemoveFileWithin } from '../infra/remove-file.ts';
+import { createPruneDisk } from '../infra/prune-disk.ts';
+import { renderPruneLine, renderPruneSource, renderPruneTotal } from '../presenter/render-prune.ts';
+import { createPrune } from '../use-cases/prune.ts';
+import { createRunPrune } from '../use-cases/run-prune.ts';
+import type { RunPrune } from '../use-cases/run-prune.ts';
+import type { PruneView } from '../use-cases/ports/prune-view.ts';
+import { withPruneKeysOf } from '../domain/prune-settings.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
@@ -91,6 +98,7 @@ import { pickerView } from './picker-view.ts';
 
 export type BuiltDeps = {
   readonly runSync: UpdateWhenStale;
+  readonly runPrune: RunPrune;
   readonly getOne: GetOne;
   readonly logger: Logger;
 };
@@ -217,11 +225,14 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
     },
     // A reach that cannot be kept is asked for again next run, so the run itself goes on.
     rememberSince: async (since) => {
-      const written = await files.writeText(path, serializeSettings(since, zone));
+      const before = await files.readText(path);
+      const written = await files.writeText(path, withPruneKeysOf(before.ok ? before.value : undefined, serializeSettings(since, zone)));
       if (!written.ok) logger.warn('since.unkept', { cause: written.error.kind });
     },
   };
 };
+
+const PRUNE_VIEW: PruneView = { line: renderPruneLine, source: renderPruneSource, total: renderPruneTotal };
 
 // The part a test handed in, or the real one, built only when none was: every part of the run
 // takes the same choice, so it is made in one place rather than once a part.
@@ -407,6 +418,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     return run(input);
   };
   const openChangeLog = createOpenChangeLog({ appendText: appendTextAt, files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
-  const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot, openChangeLog });
-  return { logger, runSync, getOne: fetchOne };
+  // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
+  const today = (): string => dayIn(clock.nowIso(), config.timezone);
+  const pruneDisk = createPruneDisk(removeFile);
+  const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
+  const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot, openChangeLog, prune, pruneView: PRUNE_VIEW });
+  const runPrune = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
+  return { logger, runSync, runPrune, getOne: fetchOne };
 };
