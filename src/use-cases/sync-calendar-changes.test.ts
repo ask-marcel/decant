@@ -64,7 +64,13 @@ type Delta = { readonly changed: ReadonlyArray<CalendarEvent>; readonly removed?
 const sync = async (
   files: FilesFake,
   delta: Delta,
-  options: { readonly record?: RecordChanges; readonly at?: string; readonly reader?: CalendarReaderFake; readonly events?: ReadonlyArray<CalendarEvent> } = {}
+  options: {
+    readonly record?: RecordChanges;
+    readonly at?: string;
+    readonly reader?: CalendarReaderFake;
+    readonly events?: ReadonlyArray<CalendarEvent>;
+    readonly dryRun?: boolean;
+  } = {}
 ): Promise<Result<SourceRun, StepError>> =>
   createSyncCalendar({
     reader:
@@ -80,7 +86,7 @@ const sync = async (
     progress: createProgressFake(),
     kbRoot: 'kb',
     timezone: 'UTC',
-  })({ dryRun: false, concurrency: 4, recordChanges: options.record });
+  })({ dryRun: options.dryRun ?? false, concurrency: 4, recordChanges: options.record });
 
 // The calendar synced once the day before, then again with what the delta names now: the rows of
 // the second run.
@@ -165,6 +171,15 @@ describe('the change rows of the calendar', () => {
     const seen = recorder(files);
 
     await sync(files, { changed: [] }, { record: seen.record });
+
+    expect(seen.stateAtRecord).toStrictEqual([]);
+  });
+
+  it('a dry run gives no row', async () => {
+    const files = createFilesFake();
+    const seen = recorder(files);
+
+    await sync(files, { changed: [event()] }, { record: seen.record, dryRun: true });
 
     expect(seen.stateAtRecord).toStrictEqual([]);
   });
