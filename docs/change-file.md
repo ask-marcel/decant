@@ -7,7 +7,9 @@ change this document in the same commit.
 ## When decant writes the file
 
 - decant writes one file for each run that changed one item or more. The run can be `update`, a
-  named run (for example `decant --mailbox`), or a sync from the picker.
+  named run (for example `decant --mailbox`), a sync from the picker, or `decant prune`.
+- A sync that prunes after its run (`--prune-older-than`, or a kept number) writes the `pruned` rows
+  in the same file, after the rows of the sync.
 - decant writes the rows while the run goes, not at the end. A source adds the row of an item to the
   file before it saves the state that holds the item. Thus a row is on disk before the next run
   stops to give it again.
@@ -73,7 +75,7 @@ Each row has all these fields. A field with no value is `null`.
 | Field | Type | Value |
 |---|---|---|
 | `run` | text | The start time of the run, UTC ISO 8601 with milliseconds. |
-| `source_kind` | text | `mailbox`, `calendar`, `people`, `chats`, `site`, `group`, `todo`, `team`, `notebook`, `lists` or `plan`. |
+| `source_kind` | text | `mailbox`, `calendar`, `people`, `chats`, `site`, `group`, `todo`, `team`, `notebook`, `lists` or `plan`. Only a `pruned` row can also have `archive` or `picked` (see The pruned rows). |
 | `source` | text | The name of the source, as the summary line shows it. |
 | `key` | text | The stable id of the item in its source. `source_kind`, `source` and `key` together identify one item. The key does not change when the item moves. |
 | `kind` | text | `added`, `updated`, `moved`, `removed` or `pruned`. |
@@ -92,7 +94,7 @@ Each row has all these fields. A field with no value is `null`.
 | `updated` | The item changed. `what` tells what. |
 | `moved` | Only the place of the item changed: its folder or its bucket at the source, or its path in `kb/`. |
 | `removed` | The item is gone at the source. Its note went to `kb/_archive/`. |
-| `pruned` | `decant prune` deleted the item because it had no activity for N days. A caller that only follows the sources can ignore these rows. |
+| `pruned` | A prune deleted the item from `kb/` because it stopped being live more than N days before (see The pruned rows). Nothing changed at the source. A caller that only follows the sources can ignore these rows. |
 
 ### Values of `what`
 
@@ -350,6 +352,37 @@ downloads no file and converts no file. This run gives no row for these notes.
   tries again.
 - When all notes of a library have the ids, the state of the library holds `idsStamped: true`, and
   decant does not do this again.
+
+## The pruned rows
+
+`decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
+the prune deletes. A unit is one note with its own files: a mail thread, an event, a task, a day
+folder of `kb/_archive/`, or an item of `kb/Picked/`.
+
+| Field | Value |
+|---|---|
+| `kind` | `pruned` |
+| `what` | `[]` |
+| `who` | `unknown` |
+| `when` | `null`. The prune is not a change in Microsoft 365. |
+| `path` | The note before the delete, relative to `kb/`. For a day folder of the archive, the folder (`_archive/2026-10-13`). For a mail conversation of `Picked/`, its folder. |
+| `previous_path`, `archive_path` | `null`. A pruned unit does not go to `_archive/`. |
+| `thread_id` | Only in a row of the mailbox: the key of the thread, as in the other thread rows. |
+
+| `source_kind` | `source` | `key` |
+|---|---|---|
+| `mailbox` | `Mailbox` | The thread id, as in the other rows of the mailbox |
+| `calendar` | `Calendar` | The Graph id of the event |
+| `todo`, `plan` | The name of the list or the title of the plan | The Graph id of the task |
+| `archive` | `_archive` | The name of the day folder, for example `2026-10-13-2` |
+| `picked` | `Picked` | The path under `kb/Picked/`, for example `Files/<Site>/<Library>/QBR.pptx.md` |
+
+- The three fields `source_kind`, `source` and `key` are the fields of a line of `--prune-keep-list`.
+- The row is on disk before the state that drops the unit. A prune that is killed before it saves
+  the state gives the same rows again at the next prune.
+- A dry run writes no row.
+- A pruned unit comes back only when it gets a cause: a new reply, an open flag, a later end, a
+  task opened again. Its next row is then `added`.
 
 ## How a source adds its rows
 

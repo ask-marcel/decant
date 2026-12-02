@@ -7,7 +7,14 @@ import type { PickerView } from './ports/picker-view.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { RunSync, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
 import type { OpenChangeLog } from './change-log.ts';
+import type { Prune } from './prune.ts';
+import type { PruneView } from './ports/prune-view.ts';
+import { pruneAfter } from './run-prune.ts';
+import type { PruneOutcome, PruneRequest } from './run-prune.ts';
+import type { Result } from '../domain/result.ts';
+import type { RunFailure } from './run-sync.ts';
 
 export const LAST_UPDATE_FILE = '.last-update.json';
 
@@ -15,6 +22,8 @@ export type UpdateInput = RunSyncInput & {
   readonly maxAgeMinutes?: number;
   // How many days of `_runs/` folders to keep. Absent, the default.
   readonly keepRunsDays?: number;
+  // The prune after the sync, when a number is given or kept. Absent, nothing is pruned.
+  readonly prune?: PruneRequest;
 };
 
 export type UpdateWhenStale = (input: UpdateInput) => ReturnType<RunSync>;
@@ -29,6 +38,9 @@ export type UpdateWhenStaleDeps = {
   readonly kbRoot: string;
   // The file naming each item the run changed, under the start time of the run, written as it goes.
   readonly openChangeLog: OpenChangeLog;
+  // The prune after a sync that got to the end, and its words. Absent, a sync never prunes.
+  readonly prune?: Prune;
+  readonly pruneView?: PruneView;
 };
 
 const MINUTE = 60_000;
@@ -85,9 +97,32 @@ export const createUpdateWhenStale =
       return { ok: true, value: [] };
     }
     const log = deps.openChangeLog({ startedAt: now, dryRun: input.dryRun });
-    const outcome = await deps.runSync({ ...input, recordChanges: log.record });
+    const synced = await deps.runSync({ ...input, recordChanges: log.record });
+    const outcome = synced.ok ? withPrune(synced.value, await pruned(deps, input, log.record)) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
-    if (outcome.ok) await keep(deps, input, now, outcome.value);
+    if (synced.ok) await keep(deps, input, now, synced.value);
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     return outcome;
   };
+
+// A prune runs after a sync that got to the end, failed items included, never before and never after a
+// sync that stopped. Its rows go in the change file of the sync, after the rows of the sync.
+const pruned = async (deps: UpdateWhenStaleDeps, input: UpdateInput, record: RecordChanges): Promise<PruneOutcome | undefined> =>
+  input.prune === undefined || deps.prune === undefined || deps.pruneView === undefined
+    ? undefined
+    : pruneAfter({ prompt: deps.prompt, view: deps.pruneView, prune: deps.prune }, input.prune, record);
+
+// A prune that stopped stops the run; files it could not delete count as failed, for the exit code.
+const withPrune = (ran: ReadonlyArray<SourceRun>, outcome: PruneOutcome | undefined): Result<ReadonlyArray<SourceRun>, RunFailure> => {
+  if (outcome === undefined) return { ok: true, value: ran };
+  if (!outcome.ok) return { ok: false, error: { ...outcome.error, ran } };
+  const stuck = outcome.value.reduce((total, source) => total + source.stuck, 0);
+  return { ok: true, value: stuck === 0 ? ran : [...ran, pruneRun(stuck)] };
+};
+
+const pruneRun = (stuck: number): SourceRun => ({
+  id: 'prune',
+  source: 'prune',
+  summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: stuck, queued: 0 },
+  notes: { skipped: [], failed: [], givenUp: [], archived: [] },
+});
