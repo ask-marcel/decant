@@ -46,7 +46,7 @@ const folderOf = async (deps: GetFileDeps, driveId: string): Promise<string> => 
 
 // What stands for the whole file when the conversion names it (the folder of an archive), else the
 // markdown among what the conversion wrote, or the first file when it wrote none.
-const noteOf = (primary: string | undefined, outputs: ReadonlyArray<string>): string => primary ?? outputs.find((path) => path.endsWith('.md')) ?? outputs[0] ?? '';
+export const noteOf = (primary: string | undefined, outputs: ReadonlyArray<string>): string => primary ?? outputs.find((path) => path.endsWith('.md')) ?? outputs[0] ?? '';
 
 // How many times the kind of the file writes its name along one path. The size plays no part: a file
 // too large is refused by the conversion, which says so.
