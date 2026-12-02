@@ -1,5 +1,6 @@
-import { parseCalendarEvent, parseEventDelta } from '../domain/calendar-event.ts';
-import type { EventChange, EventDeltaPage } from '../domain/calendar-event.ts';
+import { parseCalendarEvent, parseEventDelta, parseOccurrence } from '../domain/calendar-event.ts';
+import type { EventChange, EventDeltaPage, Occurrence } from '../domain/calendar-event.ts';
+import { canonicalCursor } from '../domain/utilities/graph-cursor.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from '../use-cases/ports/calendar-reader.ts';
@@ -13,6 +14,17 @@ const PAGE_SIZE = '50';
 
 const EVENT_FIELDS =
   'id,subject,body,start,end,isAllDay,isCancelled,type,seriesMasterId,recurrence,organizer,attendees,location,webLink,onlineMeeting,isOnlineMeeting,hasAttachments,lastModifiedDateTime,responseStatus,categories';
+
+// What the agenda shows of an occurrence, and a page size for an ordinary collection: the loop below
+// follows the cursor of a smaller page.
+const OCCURRENCE_FIELDS = 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime';
+const VIEW_PAGE_SIZE = '100';
+
+const occurrencesOf = (raw: unknown): ReadonlyArray<Occurrence> =>
+  listOf(raw).flatMap((entry: unknown) => {
+    const occurrence = parseOccurrence(entry);
+    return occurrence === undefined ? [] : [occurrence];
+  });
 
 const readNumber = (value: unknown, key: string): number => {
   const found = typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
@@ -73,6 +85,25 @@ export const createCalendarReaderFromCall = (call: MarcelCall): CalendarReader =
     attachmentMarkdown: async (eventId, attachmentId) => {
       const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true' });
       return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+    },
+    // Read whole before it is handed back: half an agenda would read as occurrences that are gone. The
+    // `seen` set ends a cursor that points at itself.
+    occurrences: async (start, end) => {
+      const found: Occurrence[] = [];
+      const seen = new Set<string>();
+      let next: { readonly name: string; readonly params: Record<string, string> } | undefined = {
+        name: 'list-calendar-view',
+        params: { startDateTime: start, endDateTime: end, select: OCCURRENCE_FIELDS, top: VIEW_PAGE_SIZE },
+      };
+      while (next !== undefined) {
+        const raw = await call(next.name, next.params);
+        if (!raw.ok) return raw;
+        found.push(...occurrencesOf(raw.value));
+        const link = canonicalCursor(readString(raw.value, '@odata.nextLink'));
+        next = link === undefined || seen.has(link) ? undefined : { name: 'next-page', params: { url: link, top: VIEW_PAGE_SIZE } };
+        if (link !== undefined) seen.add(link);
+      }
+      return ok(found);
     },
   };
 };

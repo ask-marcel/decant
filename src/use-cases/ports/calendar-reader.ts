@@ -1,4 +1,4 @@
-import type { CalendarEvent, EventChange } from '../../domain/calendar-event.ts';
+import type { CalendarEvent, EventChange, Occurrence } from '../../domain/calendar-event.ts';
 import type { Result } from '../../domain/result.ts';
 import type { DriveReaderError } from './drive-reader.ts';
 
@@ -19,4 +19,6 @@ export type CalendarReader = {
   readonly event: (eventId: string) => Promise<Result<CalendarEvent, CalendarReaderError>>;
   readonly attachments: (eventId: string) => Promise<Result<ReadonlyArray<EventAttachment>, CalendarReaderError>>;
   readonly attachmentMarkdown: (eventId: string, attachmentId: string) => Promise<Result<string, CalendarReaderError>>;
+  // Each occurrence that starts or ends between two instants, with each series expanded, read whole.
+  readonly occurrences: (start: string, end: string) => Promise<Result<ReadonlyArray<Occurrence>, CalendarReaderError>>;
 };

@@ -95,4 +95,50 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-1')).toEqual({ ok: true, value: '| Venue | Cost |' });
     expect(recorded[1]).toEqual({ name: 'convert-calendar-event-attachment-to-markdown', params: { eventId: 'AAMkAGI-event', attachmentId: 'att-1', includeMetadata: 'true' } });
   });
+
+  it('the occurrences of a range are asked of the calendar view with the fields the agenda shows, page after page, and a failing page fails the read', async () => {
+    const occurrence = (id: string, day: string): Record<string, unknown> => ({
+      id,
+      seriesMasterId: 's',
+      type: 'occurrence',
+      start: { dateTime: `${day}T09:00:00.0000000`, timeZone: 'UTC' },
+      end: { dateTime: `${day}T10:00:00.0000000`, timeZone: 'UTC' },
+      subject: 'Weekly sync',
+      responseStatus: { response: 'accepted' },
+      isCancelled: day === '2026-09-21',
+      lastModifiedDateTime: '2026-09-01T10:00:00Z',
+    });
+    const { reader, recorded } = readerFor({
+      'list-calendar-view': [
+        ok({ value: [occurrence('occ-14', '2026-09-14'), { subject: 'no id' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/me/calendarView?%24skip=1' }),
+      ],
+      'next-page': [ok({ value: [occurrence('occ-21', '2026-09-21')] })],
+    });
+
+    const read = await reader.occurrences('2026-09-05T14:00:00.000Z', '2026-09-26T14:00:00.000Z');
+
+    expect(recorded).toEqual([
+      {
+        name: 'list-calendar-view',
+        params: {
+          startDateTime: '2026-09-05T14:00:00.000Z',
+          endDateTime: '2026-09-26T14:00:00.000Z',
+          select: 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime',
+          top: '100',
+        },
+      },
+      { name: 'next-page', params: { url: 'https://graph.microsoft.com/v1.0/me/calendarView?$skip=1', top: '100' } },
+    ]);
+    const shared = { seriesMasterId: 's', subject: 'Weekly sync', response: 'accepted', lastModified: '2026-09-01T10:00:00Z' };
+    expect(read).toEqual({
+      ok: true,
+      value: [
+        { id: 'occ-14', start: '2026-09-14T09:00:00Z', end: '2026-09-14T10:00:00Z', cancelled: false, ...shared },
+        { id: 'occ-21', start: '2026-09-21T09:00:00Z', end: '2026-09-21T10:00:00Z', cancelled: true, ...shared },
+      ],
+    });
+
+    const failing = readerFor({ 'list-calendar-view': [err({ type: 'api_error', message: 'Graph is busy' })] });
+    expect(await failing.reader.occurrences('2026-09-05T14:00:00.000Z', '2026-09-26T14:00:00.000Z')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
+  });
 });
