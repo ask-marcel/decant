@@ -388,6 +388,28 @@ downloads no file and converts no file. This run gives no row for these notes.
 - When all notes of a library have the ids, the state of the library holds `idsStamped: true`, and
   decant does not do this again.
 
+## The rows of the pages of a notebook
+
+A OneNote notebook gives one row for each page that a run writes, moves or removes.
+
+- `source_kind` is `notebook`. `source` is the name of the notebook.
+- `key` is the Graph id of the page. The id stays the same when the page gets a new title or when
+  its section gets a new name.
+- `path` is the note of the page.
+- `added`: the page is new in `kb/`. `what` is empty.
+- `updated`: the page changed (its `lastModifiedDateTime`), with `what: ["content"]`. A new title
+  changes the page, so it gives `updated` with `previous_path`.
+- `moved`: the page is the same, and its note is at a different path. This occurs when its section
+  or its section group gets a new name. `what` is empty.
+- `removed`: the page is gone from the notebook. `when` is `null`.
+- `when`: `lastModifiedDateTime` of the page. `who` is always `unknown`: OneNote does not tell who
+  changed a page.
+- `archive_path`: where the earlier note went under `kb/_archive/`, when the note moved or the page
+  is gone. A page that changes at the same path replaces its note, so this row has no
+  `archive_path`.
+- No row: a page that decant could not read or write, and a page in a section that decant could
+  not list.
+
 ## The pruned rows
 
 `decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
