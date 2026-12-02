@@ -7,13 +7,15 @@ import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 
-// The slice of the ask-marcel-office-cli surface this adapter drives. Typed against what the
+// The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
 // package really exposes (a command registry whose results are `unknown`), so a test can hand in
 // a stand-in registry without the SDK, and the narrowing below stays the only place that guesses.
 export type GraphErrorShape = {
   readonly type: 'api_error' | 'auth_failed' | 'network_error' | 'validation_error';
   readonly status?: number;
   readonly message: string;
+  // Why the sign-in failed, on an `auth_failed` error: `not_authenticated` when there is none.
+  readonly code?: string;
   readonly retryAfterSeconds?: number;
 };
 
@@ -55,8 +57,15 @@ const serverError = (error: GraphErrorShape): DriveReaderError =>
     ? { kind: 'permanent', status: error.status, message: `the library cannot read this file: ${error.message}` }
     : { kind: 'transient', message: error.message };
 
+// The two answers of the token helper that a new sign-in cures: no sign-in at all, or a sign-in that
+// lapsed. A helper that is not installed, or a token in the environment that is wrong, says its own
+// remedy.
+const CURED_BY_SIGN_IN = new Set(['not_authenticated', 'secondary_token_unavailable']);
+
+const signInHint = (code: string | undefined): string => (CURED_BY_SIGN_IN.has(code ?? '') ? ' Run `ask-marcel-office-auth login` to sign in.' : '');
+
 const translate = (error: GraphErrorShape): DriveReaderError => {
-  if (error.type === 'auth_failed') return { kind: 'auth', message: error.message };
+  if (error.type === 'auth_failed') return { kind: 'auth', message: `${error.message}${signInHint(error.code)}` };
   if (isProtected(error)) return { kind: 'protected', message: error.message };
   if (error.type === 'network_error') return { kind: 'transient', message: error.message };
   if (error.type !== 'api_error') return { kind: 'permanent', message: error.message };

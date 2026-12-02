@@ -100,7 +100,8 @@ decant update
 ```
 
 That form is safe to schedule: with no terminal, it never opens a browser, and a lapsed sign-in
-ends the run with a clear message instead of waiting for input. In a terminal, the sign-in command
+ends the run with a message that tells you to run `ask-marcel-office-auth login`, instead of waiting
+for input. In a terminal, the sign-in command
 can open a browser for a lapsed sign-in, for `sync`, `update` and `get` the same. Any other source that fails is named as it fails, listed
 in `kb/_sync-report.md` under the ones to try again, and passed over, so the sources after it are
 still refreshed.
@@ -1362,9 +1363,10 @@ to `_archive/` too.
 Limits:
 
 - Teams gives chat messages only through an internal service, not Microsoft Graph, and this service
-  can change. The library renews the token of this service without a browser. If the service refuses
-  the sign-in, only the chats fail: the report names them, the other sources continue, and the run
-  ends with exit code 3. Run `ask-marcel-office login`, then run decant again.
+  can change. `ask-marcel-office-auth login` gets the tokens of this service when it gets the token
+  of Graph. If the service refuses the sign-in, only the chats fail: the report names them, the other
+  sources continue, and the run ends with exit code 3. When a new sign-in can correct the error, the
+  message tells you to run `ask-marcel-office-auth login`. Then run decant again.
 - decant does not see an edit or a deletion of a message in a day before the last filed day of its
   chat.
 - A pasted picture is at most 800 pixels on its long side, because the library downloads the small
