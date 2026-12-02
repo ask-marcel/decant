@@ -324,7 +324,12 @@ gives one row for each file that a run converts, moves or removes.
   rename, a move to a different folder, or a new name of a folder above the file. `what` is empty.
 - `removed`: the file is gone from the library. `when` is `null`.
 - `when`: `lastModifiedDateTime` of the file.
-- `who`: `unknown`.
+- `who`, for `added` and `updated`: Graph gives the address of the person who changed the file
+  last. decant compares it with your addresses, which the mailbox sync keeps (the letter case does
+  not count). `me`: one of your addresses. `other`: a different address. `unknown`: Graph gave no
+  address, or decant has no address of yours because the mailbox was never synced.
+- `who`, for `moved` and `removed`: `unknown`. A move of a folder does not change the person who
+  changed the file last, and Graph does not tell who deleted a file.
 - `archive_path`: where the earlier note went under `kb/_archive/`. decant moves the earlier files
   of a file there before each new conversion.
 - No row: a file that decant leaves out for its kind or its size (it has no note), a file that

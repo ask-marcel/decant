@@ -1,4 +1,4 @@
-import type { Change } from './change-row.ts';
+import type { Change, ChangeWho } from './change-row.ts';
 import { sameVersion, versionOf } from './drive-item.ts';
 import type { DriveItem } from './drive-item.ts';
 import { removedChange, writtenChange } from './item-change.ts';
@@ -24,6 +24,16 @@ export type FileWritten = {
   readonly outputs: ReadonlyArray<string>;
   // Where a file of the version before went under the archive, when it went there.
   readonly archived: (path: string) => string | undefined;
+  // The addresses of the signed-in user, in lower case. Empty when decant knows none.
+  readonly own: ReadonlySet<string>;
+};
+
+// Who wrote the version a row gives: the last modifier of the file, compared with my addresses. A
+// move does not change the modifier, so it says nothing of who moved the file.
+const whoOf = (input: FileWritten, change: Change): ChangeWho => {
+  const address = input.file.modifiedByAddress?.toLowerCase();
+  if (change.kind === 'moved' || address === undefined || input.own.size === 0) return 'unknown';
+  return input.own.has(address) ? 'me' : 'other';
 };
 
 // The row of a file a run converted. A file with no note, left out for its kind or its size, gives
@@ -32,13 +42,14 @@ export const fileChange = (input: FileWritten): Change | undefined => {
   const after = noteOf(input.outputs);
   if (after === undefined) return undefined;
   const before = input.before === undefined ? undefined : noteOf(input.before.outputs);
-  return writtenChange({
+  const change = writtenChange({
     item: input.item,
     before: input.before === undefined || before === undefined ? undefined : { file: before, version: recordedVersion(input.before, input.file) },
     after: { file: after, version: versionOf(input.file) },
     ...(input.file.lastModified === '' ? {} : { when: input.file.lastModified }),
     archived: before === undefined ? undefined : input.archived(before),
   });
+  return change === undefined ? undefined : { ...change, who: whoOf(input, change) };
 };
 
 // The row of a file gone from its library, when it had a note.

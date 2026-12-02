@@ -13,6 +13,7 @@ import { categoryFolderOf } from '../domain/kb-category.ts';
 import { disambiguateSegment, idHash, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import { MAILBOX_NAME, parseMailboxState } from '../domain/mail-state.ts';
 import { PEOPLE_NAME, emptyPeopleState, parsePeopleState } from '../domain/people-state.ts';
 import type { PeopleState } from '../domain/people-state.ts';
 import { hasMembers, peopleLinksOf, renderSiteMembers } from '../domain/site-members.ts';
@@ -153,7 +154,17 @@ export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise
   return { segment, state: await loadState(deps.files, `${siteRoot(deps.kbRoot, segment)}/${STATE_FILE_NAME}`, site, deps.logger) };
 };
 
-export type ResolvedInput = SyncSiteInput & { readonly segment: string };
+// `own` holds the addresses of the signed-in user, in lower case, that tell my changes from others.
+export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string> };
+
+// The addresses the mailbox sync kept for the signed-in user, with no call to Graph. Without a mailbox
+// state, or with one that cannot be read, decant knows none, and a row cannot say who made a change.
+const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
+  const text = await files.readText(`${kbRoot}/${MAILBOX_NAME}/${STATE_FILE_NAME}`);
+  const parsed = text.ok ? parseJson(text.value) : undefined;
+  const state = parsed?.ok ? parseMailboxState(parsed.value) : undefined;
+  return new Set(state?.ok ? state.value.ownAddresses.map((address) => address.toLowerCase()) : []);
+};
 
 // The library as a reader scans it, made from the state. A page that will not write is logged and
 // leaves the run standing: the documents themselves already landed.
@@ -184,7 +195,7 @@ export const createSyncSite =
   (deps: SyncSiteDeps): SyncSite =>
   async (rawInput) => {
     const resolved = await resolveSite(deps, rawInput.site);
-    const input: ResolvedInput = { ...rawInput, segment: resolved.segment };
+    const input: ResolvedInput = { ...rawInput, segment: resolved.segment, own: await loadOwnAddresses(deps.files, deps.kbRoot) };
     const statePath = `${siteRoot(deps.kbRoot, resolved.segment)}/${STATE_FILE_NAME}`;
     let state = resolved.state;
     let summary = EMPTY;
@@ -611,7 +622,7 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
   // A conversion, and a decision to leave the file alone, both settle what an earlier failure was
   // waiting on: the ledger entry goes with them.
   const recorded = { path: item.path, cTag: item.cTag, outputs, modified: item.lastModified, modifiedBy: item.modifiedBy };
-  const row = fileChange({ item: itemOf(deps, input, item.id), file: item, before: driveState.items[item.id], outputs, archived: (path) => movedTo(moved, path) });
+  const row = fileChange({ item: itemOf(deps, input, item.id), file: item, before: driveState.items[item.id], outputs, archived: (path) => movedTo(moved, path), own: input.own });
   const rows = row === undefined ? [] : [row];
   const update = (manifest: DriveState): DriveState => forgetFailure(recordItem(manifest, item.id, recorded), item.id);
   if (outcome.kind === 'converted') return { ...(outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(driveState, item, recorded, outcome.lost)), rows };

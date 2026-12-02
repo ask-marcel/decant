@@ -14,6 +14,8 @@ export type DriveItem = {
   readonly cTag: string;
   readonly webUrl: string;
   readonly modifiedBy?: string;
+  // The address of the same person, when Graph gives it, which tells a change of mine from another one.
+  readonly modifiedByAddress?: string;
 };
 
 export type DriveDeltaPage = {
@@ -57,9 +59,9 @@ const kindOf = (item: Record<string, unknown>): DriveItemKind => {
   return item['folder'] === undefined ? 'file' : 'folder';
 };
 
-const modifiedByOf = (item: Record<string, unknown>): string | undefined => {
+const modifierOf = (item: Record<string, unknown>, key: string): string | undefined => {
   const by = item['lastModifiedBy'];
-  return isRecord(by) && isRecord(by['user']) ? readString(by['user'], 'displayName') : undefined;
+  return isRecord(by) && isRecord(by['user']) ? readString(by['user'], key) : undefined;
 };
 
 // OneDrive for Business leaves the name out of a deleted item: its id is all a sweep needs of it.
@@ -84,7 +86,8 @@ export const parseItem = (raw: unknown): DriveItem | undefined => {
     lastModified: readString(raw, 'lastModifiedDateTime') ?? '',
     cTag: readString(raw, 'cTag') ?? '',
     webUrl: readString(raw, 'webUrl') ?? '',
-    modifiedBy: modifiedByOf(raw),
+    modifiedBy: modifierOf(raw, 'displayName'),
+    modifiedByAddress: modifierOf(raw, 'email'),
   };
 };
 

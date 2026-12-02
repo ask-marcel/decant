@@ -155,6 +155,18 @@ describe('reading a page of changes from a document library', () => {
     expect(page.ok && page.value.items[0]?.modifiedBy).toBeUndefined();
   });
 
+  it('a file keeps the address of the person who changed it last, when Graph gives one', () => {
+    const page = parseDriveDelta({ value: [{ ...fileItem, lastModifiedBy: { user: { displayName: 'Jane Doe', email: 'jane.doe@example.com' } } }] });
+
+    expect(page.ok && page.value.items[0]?.modifiedByAddress).toBe('jane.doe@example.com');
+  });
+
+  it('a file whose modifier Graph gave with no address has none', () => {
+    const page = parseDriveDelta({ value: [fileItem] });
+
+    expect(page.ok && page.value.items[0]?.modifiedByAddress).toBeUndefined();
+  });
+
   it('a file whose size Graph omitted counts as empty rather than breaking the plan', () => {
     const page = parseDriveDelta({ value: [{ ...fileItem, size: undefined }] });
 
