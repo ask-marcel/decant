@@ -41,6 +41,7 @@ import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
 import { appendTextAt, createBunFiles, removeFolderAt } from '../infra/files-bun.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
+import { createRemoveFileWithin } from '../infra/remove-file.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
@@ -79,7 +80,7 @@ import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps } from '../use-cases/run-sync.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
-import { withinKb } from '../use-cases/kb-bounds.ts';
+import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
@@ -237,7 +238,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const onDisk = given(overrides.files, () => createBunFiles());
   const disk = withinKb(onDisk, config.kbRoot);
   const kept = withKbRoot(withCursorFiles(withSteadyWrites(disk), logger), config.kbRoot);
-  const ledger = createAsideLedger(kept, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone });
+  // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
+  const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
+  const ledger = createAsideLedger(kept, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
   const files = ledger.files;
   const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
