@@ -2041,4 +2041,12 @@ describe('the rows a run records as it goes', () => {
     const { rowsHandedTo } = await run([], { chats: true, recordChanges });
     expect(rowsHandedTo).toEqual([{ source: 'Chats', recordChanges }]);
   });
+
+  it('a site gets the place to record the rows of its files that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+
+    const { calls } = await run(['1', '1'], { recordChanges });
+
+    expect(calls[0]?.recordChanges).toBe(recordChanges);
+  });
 });

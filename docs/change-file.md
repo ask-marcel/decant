@@ -306,6 +306,32 @@ run gives no row for these notes, because nothing changed in Microsoft 365. It g
 the real changes only. A real change to an item that the run cannot compare gives
 `what: ["content"]`. To get each event, the calendar reads each event of its state one time.
 
+## The rows of the files of a library
+
+The libraries of a SharePoint site, a OneDrive and a Loop workspace give rows in the same way. Each
+gives one row for each file that a run converts, moves or removes.
+
+- `source_kind` is `site`. `source` is the name of the site, of the OneDrive or of the workspace.
+- `key` is the Graph id of the file (the drive item id). The id stays the same when the file gets a
+  new name or moves to a different folder of the same library. A file that moves to a different
+  library gives one `removed` row and one `added` row.
+- `path` is the note of the file: the first markdown file that decant wrote for it. For a
+  workbook, this is the note beside the workbook.
+- `added`: the file is new in `kb/`. `what` is empty.
+- `updated`: the content of the file changed (its `cTag`), with `what: ["content"]`. If the note
+  also moved, `previous_path` gives the note before the run.
+- `moved`: the content is the same, and the note is at a different path. This occurs after a
+  rename, a move to a different folder, or a new name of a folder above the file. `what` is empty.
+- `removed`: the file is gone from the library. `when` is `null`.
+- `when`: `lastModifiedDateTime` of the file.
+- `who`: `unknown`.
+- `archive_path`: where the earlier note went under `kb/_archive/`. decant moves the earlier files
+  of a file there before each new conversion.
+- No row: a file that decant leaves out for its kind or its size (it has no note), a file that
+  decant could not convert, and a file that decant converts again at the same version to get back
+  a part that it could not read before. A folder and the `.pod` file of a Loop workspace give no
+  row.
+
 ## How a source adds its rows
 
 1. Take `recordChanges` (type `RecordChanges`, `src/use-cases/ports/record-changes.ts`) in the
