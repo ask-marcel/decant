@@ -1,4 +1,7 @@
+import type { Change } from '../domain/change-row.ts';
 import { assembleDirectory, renderOrgChart, renderPersonDocument } from '../domain/directory.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import type { Colleague, FileOf } from '../domain/directory.ts';
 import {
   PEOPLE_ID,
@@ -29,8 +32,10 @@ import { writeReport } from './sync-site.ts';
 import { UNREAD, clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
-import { putAside } from './put-aside.ts';
-import type { WriteDown } from './put-aside.ts';
+import { letGo, setAside } from './put-aside.ts';
+import type { SetAside, WriteDown } from './put-aside.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
 
 export const PEOPLE_STATE_FILE = '.sync-state.json';
 
@@ -54,7 +59,8 @@ export type SyncPeopleDeps = {
   readonly writeDown?: WriteDown;
 };
 
-export type SyncPeopleInput = { readonly dryRun: boolean; readonly concurrency: number };
+// `recordChanges` takes the rows of the pages, before each save of the state; absent, no row is kept.
+export type SyncPeopleInput = { readonly dryRun: boolean; readonly concurrency: number; readonly recordChanges?: RecordChanges };
 
 export type SyncPeople = (input: SyncPeopleInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -145,11 +151,37 @@ const filesOf = (planned: ReadonlyArray<PlannedPerson>, directory: ReadonlyArray
   return (id) => files.get(id);
 };
 
-type Done = { readonly apply: (state: PeopleState) => PeopleState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Done = {
+  readonly apply: (state: PeopleState) => PeopleState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
+};
 
-const archiveSuperseded = async (deps: SyncPeopleDeps, before: PersonRecord | undefined, after: string): Promise<void> => {
-  if (before === undefined || before.file === after) return;
-  for (const missed of await putAside(deps, [before.file])) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });
+const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
+
+// A page this run lets go goes under the archive; the place it went is what its row names.
+const moveAside = async (deps: SyncPeopleDeps, output: string, what: string): Promise<SetAside> => {
+  const aside = await setAside(deps, [output]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+  return aside;
+};
+
+const archiveSuperseded = async (deps: SyncPeopleDeps, before: PersonRecord | undefined, after: string): Promise<SetAside> =>
+  before === undefined || before.file === after ? NOTHING_ASIDE : moveAside(deps, before.file, 'supersede');
+
+const itemOf = (deps: SyncPeopleDeps, id: string): ItemOf => ({ sourceKind: 'people', source: PEOPLE_NAME, key: id, kbRoot: deps.kbRoot });
+
+// The directory gives no time of change, so a row of a person has none.
+const rowOf = (deps: SyncPeopleDeps, id: string, before: PersonRecord | undefined, record: PersonRecord, aside: SetAside): ReadonlyArray<Change> => {
+  const row = writtenChange({
+    item: itemOf(deps, id),
+    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint },
+    after: { file: record.file, version: record.fingerprint },
+    archived: aside.moved[0]?.to,
+  });
+  return row === undefined ? [] : [row];
 };
 
 const writeOne = async (deps: SyncPeopleDeps, state: PeopleState, planned: PlannedPerson, fileOf: FileOf): Promise<Done> => {
@@ -163,14 +195,25 @@ const writeOne = async (deps: SyncPeopleDeps, state: PeopleState, planned: Plann
     const notes = isGivenUp(attempt, colleague.fingerprint) ? {} : { failed: [{ path: colleague.person.name, reason: written.error.message }] };
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
   }
-  await archiveSuperseded(deps, state.people[id], file);
+  const before = state.people[id];
+  const aside = await archiveSuperseded(deps, before, file);
   const record: PersonRecord = { file, name: colleague.person.name, fingerprint: colleague.fingerprint };
-  return { apply: (carried) => ({ ...withPerson(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {} };
+  return {
+    apply: (carried) => ({ ...withPerson(carried, id, record), retry: clearAttempt(carried.retry, id) }),
+    counted: { converted: 1 },
+    notes: {},
+    rows: rowOf(deps, id, before, record, aside),
+  };
 };
 
 const archiveGone = async (deps: SyncPeopleDeps, gone: { readonly id: string; readonly record: PersonRecord }): Promise<Done> => {
-  for (const missed of await putAside(deps, [gone.record.file])) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
-  return { apply: (carried) => withoutPerson(carried, gone.id), counted: { archived: 1 }, notes: { archived: [{ path: gone.record.name, reason: 'no longer in the directory' }] } };
+  const aside = await moveAside(deps, gone.record.file, 'archive');
+  return {
+    apply: (carried) => withoutPerson(carried, gone.id),
+    counted: { archived: 1 },
+    notes: { archived: [{ path: gone.record.name, reason: 'no longer in the directory' }] },
+    rows: [removedChange(itemOf(deps, gone.id), gone.record.file, aside.moved[0]?.to)],
+  };
 };
 
 const counted = (summary: RunSummary, results: ReadonlyArray<Done>): RunSummary =>
@@ -190,17 +233,22 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PeopleState };
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PeopleState; readonly rows: ReadonlyArray<Change> };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-const save = async (deps: SyncPeopleDeps, state: PeopleState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${peopleRoot(deps.kbRoot)}/${PEOPLE_STATE_FILE}`, serializePeopleState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
+const save = async (deps: SyncPeopleDeps, input: SyncPeopleInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(`${peopleRoot(deps.kbRoot)}/${PEOPLE_STATE_FILE}`, serializePeopleState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
 const writePages = async (
@@ -213,9 +261,9 @@ const writePages = async (
   let progressing = carried;
   for (let at = 0; at < planned.length; at += input.concurrency) {
     const results = await Promise.all(planned.slice(at, at + input.concurrency).map((entry) => writeOne(deps, progressing.state, entry, fileOf)));
-    progressing = fold(progressing, results);
-    const saved = await save(deps, progressing.state);
+    const saved = await save(deps, input, fold(progressing, results));
     if (!saved.ok) return saved;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -234,7 +282,7 @@ const chartOwed = (state: PeopleState, work: { readonly write: ReadonlyArray<unk
   work.write.length + work.archive.length > 0 || read.some((person) => state.retry?.[person.id]?.version === UNREAD);
 
 const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: PeopleState, done: Progressing): Promise<Result<SourceRun, StepError>> => {
-  const saved = await save(deps, done.state);
+  const saved = await save(deps, input, done);
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, peopleRoot(deps.kbRoot), PEOPLE_NAME, done.summary, notes);
@@ -269,7 +317,13 @@ export const createSyncPeople =
       read.unread
     );
     const unread: RunNotes = { ...NO_NOTES, failed: tried.failed };
-    const written = await writePages(deps, input, { summary: { ...EMPTY, failed: tried.tried }, notes: unread, state: { ...state, retry: tried.retry } }, planned, fileOf);
+    const written = await writePages(
+      deps,
+      input,
+      { summary: { ...EMPTY, failed: tried.tried }, notes: unread, state: { ...state, retry: tried.retry }, rows: [] },
+      planned,
+      fileOf
+    );
     if (!written.ok) return written;
     const folded = fold(written.value, await Promise.all(work.archive.map((entry) => archiveGone(deps, entry))));
     // Whoever left every roster leaves the ledger too: given up on, they would be named in every report.
