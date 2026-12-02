@@ -180,6 +180,7 @@ const run = async (
     },
     syncChats: async (input) => {
       chatRuns.push({ since: input.since, all: input.all, chat: input.chat });
+      rowsHandedTo.push({ source: 'Chats', recordChanges: input.recordChanges });
       if (fails('chats')) return busy('chats');
       return ok({ ...SOURCE_RUN, id: 'chats', source: 'Chats' });
     },
@@ -2033,5 +2034,11 @@ describe('the rows a run records as it goes', () => {
     const group = { id: '0d3b-group', name: 'Northwind Leadership Team', mail: 'NorthwindLeadershipTeam@example.com' };
     const { rowsHandedTo } = await run([], { groupId: '0d3b-group', recordChanges }, { groups: [group] });
     expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership Team', recordChanges }]);
+  });
+
+  it('the chats get the place to record their rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const { rowsHandedTo } = await run([], { chats: true, recordChanges });
+    expect(rowsHandedTo).toEqual([{ source: 'Chats', recordChanges }]);
   });
 });
