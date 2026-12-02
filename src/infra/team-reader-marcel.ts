@@ -1,4 +1,4 @@
-import { parsePostsDelta } from '../domain/channel-post.ts';
+import { parsePostsDelta, withOwner } from '../domain/channel-post.ts';
 import type { ChannelPost, PostsDeltaPage } from '../domain/channel-post.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
@@ -31,6 +31,21 @@ const namedOf = (raw: unknown): ReadonlyArray<{ readonly id: string; readonly na
 const changedFrom = (since: string | undefined): { readonly since?: string } => (since === undefined ? {} : { since: new Date(Date.parse(since) - 1).toISOString() });
 
 export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
+  // Who is signed in, asked of Graph once for the reader, and only when a post carries its replies.
+  let signedIn: Promise<string | undefined> | undefined;
+  const ownId = async (): Promise<string | undefined> => {
+    signedIn ??= call('get-current-user', { select: 'id' }).then((me) => (me.ok ? readString(me.value, 'id') : undefined));
+    return signedIn;
+  };
+
+  // A post with replies says which of its messages are yours. A read that cannot say who you are leaves
+  // that unsaid.
+  const owned = async (posts: ReadonlyArray<ChannelPost>): Promise<ReadonlyArray<ChannelPost>> => {
+    if (!posts.some((post) => post.messages !== undefined)) return posts;
+    const own = await ownId();
+    return own === undefined ? posts : withOwner(posts, own);
+  };
+
   const page = async (name: string, params: Record<string, string>): Promise<Result<PostsDeltaPage, TeamReaderError>> => {
     const raw = await call(name, params);
     return raw.ok ? ok(parsePostsDelta(raw.value)) : raw;
@@ -54,7 +69,7 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
       let deltaLink: string | undefined;
       let next: { readonly name: string; readonly params: Record<string, string> } | undefined =
         cursor === undefined
-          ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, ...changedFrom(since) } }
+          ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, expand: 'replies', ...changedFrom(since) } }
           : { name: 'next-page', params: { url: cursor } };
       while (next !== undefined) {
         const answered: Result<PostsDeltaPage, TeamReaderError> = await page(next.name, next.params);
@@ -65,7 +80,8 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
         next = link === undefined || seen.has(link) ? undefined : { name: 'next-page', params: { url: link } };
         if (link !== undefined) seen.add(link);
       }
-      const delta: PostsDelta = deltaLink === undefined ? { posts } : { posts, deltaLink };
+      const read = await owned(posts);
+      const delta: PostsDelta = deltaLink === undefined ? { posts: read } : { posts: read, deltaLink };
       return ok(delta);
     },
     postMarkdown: async (teamId, channelId, postId) => {

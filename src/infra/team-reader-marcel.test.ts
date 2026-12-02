@@ -33,7 +33,46 @@ const POST = {
   body: { contentType: 'html', content: '<p>Three options</p>' },
 };
 
+// A post read with its replies, one of them yours and one deleted.
+const REPLIED = {
+  ...POST,
+  replies: [
+    { id: 'r2', createdDateTime: '2026-09-10T09:30:00Z', lastModifiedDateTime: '2026-09-10T09:30:00Z', deletedDateTime: '2026-09-10T10:00:00Z', from: { user: { id: 'u' } } },
+    { id: 'r1', createdDateTime: '2026-09-10T09:00:00Z', lastModifiedDateTime: '2026-09-10T09:10:00Z', lastEditedDateTime: '2026-09-10T09:10:00Z', from: { user: { id: 'me' } } },
+    { id: 'r0' },
+    { createdDateTime: '2026-09-10T08:30:00Z' },
+  ],
+};
+
 describe('reading a Microsoft Team through the ask-marcel library', () => {
+  it('a post read with its replies gives the root and each reply oldest first, with its edit, its delete and whether you wrote it', async () => {
+    const { reader, recorded } = readerFor({ 'list-team-channel-messages-delta': [ok({ value: [REPLIED, POST] })], 'get-current-user': [ok({ id: 'me' })] });
+
+    const delta = await reader.postsDelta('team-1', 'c', undefined);
+
+    expect(delta.ok && delta.value.posts[0]?.messages).toEqual([
+      { id: '1757491200000', modified: '2026-09-10T09:30:00Z', edited: '', deleted: false, writerId: 'u', mine: false },
+      { id: 'r0', modified: '', edited: '', deleted: false, writerId: '', mine: false },
+      { id: 'r1', modified: '2026-09-10T09:10:00Z', edited: '2026-09-10T09:10:00Z', deleted: false, writerId: 'me', mine: true },
+      { id: 'r2', modified: '2026-09-10T09:30:00Z', edited: '', deleted: true, writerId: 'u', mine: false },
+    ]);
+    expect(delta.ok && delta.value.posts[1]?.messages).toBeUndefined();
+    await reader.postsDelta('team-1', 'c', undefined);
+    expect(recorded.filter((call) => call.name === 'get-current-user')).toEqual([{ name: 'get-current-user', params: { select: 'id' } }]);
+  });
+
+  it('a post read without its replies asks nothing of who is signed in, and a read that cannot learn it leaves whose messages unsaid', async () => {
+    const without = readerFor({ 'list-team-channel-messages-delta': [ok({ value: [POST] })] });
+    const unknown = readerFor({ 'list-team-channel-messages-delta': [ok({ value: [REPLIED] })], 'get-current-user': [err({ type: 'api_error', status: 503, message: 'busy' })] });
+
+    const plain = await without.reader.postsDelta('team-1', 'c', undefined);
+    const unsaid = await unknown.reader.postsDelta('team-1', 'c', undefined);
+
+    expect(plain.ok && plain.value.posts[0]?.messages).toBeUndefined();
+    expect(without.recorded.map((call) => call.name)).toEqual(['list-team-channel-messages-delta']);
+    expect(unsaid.ok && unsaid.value.posts[0]?.messages?.map((message) => message.mine)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it('the teams Graph answers with become the teams the picker can offer, one named with nothing going under its id', async () => {
     const { reader } = readerFor({
       'list-joined-teams': [ok({ value: [{ id: 'team-1', displayName: 'Northwind Leadership', isArchived: false }, { id: 'team-2' }, { displayName: 'no id' }] })],
@@ -66,11 +105,14 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     await reader.postsDelta('team-1', 'c', undefined, '2026-11-12');
     await reader.postsDelta('team-1', 'c', 'https://graph.microsoft.com/v1.0/x?$deltatoken=abc', '2026-11-12');
 
-    expect(recorded[0]).toEqual({ name: 'list-team-channel-messages-delta', params: { teamId: 'team-1', channelId: 'c', top: '50', since: '2026-11-11T23:59:59.999Z' } });
+    expect(recorded[0]).toEqual({
+      name: 'list-team-channel-messages-delta',
+      params: { teamId: 'team-1', channelId: 'c', top: '50', expand: 'replies', since: '2026-11-11T23:59:59.999Z' },
+    });
     expect(recorded[1]).toEqual({ name: 'next-page', params: { url: 'https://graph.microsoft.com/v1.0/x?$deltatoken=abc' } });
   });
 
-  it('a first read asks the channel for everything, fifty posts a page, and a later one follows the saved cursor instead', async () => {
+  it('a first read asks the channel for everything, fifty posts a page with their replies, and a later one follows the saved cursor instead', async () => {
     const { reader, recorded } = readerFor({
       'list-team-channel-messages-delta': [ok({ value: [POST], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/teams/t/channels/c/messages/delta?%24deltatoken=abc' })],
       'next-page': [ok({ value: [], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/x?$deltatoken=def' })],
@@ -86,7 +128,7 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
         deltaLink: 'https://graph.microsoft.com/v1.0/teams/t/channels/c/messages/delta?$deltatoken=abc',
       },
     });
-    expect(recorded[0]).toEqual({ name: 'list-team-channel-messages-delta', params: { teamId: 'team-1', channelId: '19:gen@thread.tacv2', top: '50' } });
+    expect(recorded[0]).toEqual({ name: 'list-team-channel-messages-delta', params: { teamId: 'team-1', channelId: '19:gen@thread.tacv2', top: '50', expand: 'replies' } });
     expect(recorded[1]).toEqual({ name: 'next-page', params: { url: 'https://graph.microsoft.com/v1.0/teams/t/channels/c/messages/delta?$deltatoken=abc' } });
     expect(later.ok && later.value.deltaLink).toBe('https://graph.microsoft.com/v1.0/x?$deltatoken=def');
   });
