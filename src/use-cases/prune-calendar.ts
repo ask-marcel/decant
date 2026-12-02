@@ -21,8 +21,10 @@ const agendaWithout = async (deps: SourcePruneDeps, pruned: ReadonlyArray<PruneU
   const gone = new Set<string | null>(pruned.map((unit) => unit.note));
   const lines = parseAgenda(text.value);
   if (!lines.some((line) => gone.has(line.note))) return;
-  const kept = lines.map((line) => `${JSON.stringify({ ...line, note: gone.has(line.note) ? null : line.note })}
-`);
+  const kept = lines.map(
+    (line) => `${JSON.stringify({ ...line, note: gone.has(line.note) ? null : line.note })}
+`
+  );
   const written = await deps.files.writeText(path, kept.join(''));
   if (!written.ok) deps.logger.warn('agenda.failed', { cause: written.error.kind });
 };
