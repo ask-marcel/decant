@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { parseOptions, USAGE } from './options.ts';
+import { asksAPerson, parseOptions, USAGE } from './options.ts';
 
 const parse = (line: string): ReturnType<typeof parseOptions> => parseOptions(line.length === 0 ? [] : line.split(' '));
 
@@ -375,5 +375,21 @@ describe('keeping the change files of the last days', () => {
         error: { kind: 'bad-option', message: `--keep-runs expects a whole number of days, at least 1, got: ${value}` },
       });
     }
+  });
+});
+
+describe('knowing if a person is at the computer for a sign-in', () => {
+  const asks = (line: string): boolean | undefined => {
+    const parsed = parse(line);
+    return parsed.ok ? asksAPerson(parsed.value) : undefined;
+  };
+
+  it('a sync that asks questions can open a browser to sign in, but update, get and a sync with --yes cannot', () => {
+    expect(asks('')).toBe(true);
+    expect(asks('--mailbox')).toBe(true);
+    expect(asks('update')).toBe(false);
+    expect(asks('get AAMkAGI2TG93AAA=')).toBe(false);
+    expect(asks('--yes')).toBe(false);
+    expect(asks('--mailbox -y')).toBe(false);
   });
 });
