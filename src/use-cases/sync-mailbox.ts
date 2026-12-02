@@ -434,7 +434,8 @@ const recorded = (state: MailboxState, conversationId: string): boolean => {
 // back. A new message, an open flag or a draft does.
 const dirtyOf = (state: MailboxState, messages: ReadonlyArray<MailMessage>, since: string | undefined): ReadonlyArray<Conversation> => {
   const fresh = conversationsOf(messages, since).filter(
-    (conversation) => needsRender(state, conversation.id, conversation.messageIds) && (recorded(state, conversation.id) || !prunedAway(state.prunedBefore, conversation.last, conversation.live))
+    (conversation) =>
+      needsRender(state, conversation.id, conversation.messageIds) && (recorded(state, conversation.id) || !prunedAway(state.prunedBefore, conversation.last, conversation.live))
   );
   const taken = new Set(fresh.map((conversation) => conversation.id));
   const changed = (conversation: Conversation): boolean => needsRender(state, conversation.id, conversation.messageIds) || marksChanged(state, conversation.id, conversation.marks);

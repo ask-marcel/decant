@@ -330,7 +330,18 @@ const checkedGet = (options: Options, named: ReadonlyArray<string>): Result<Opti
 
 // The flags that `prune` uses: the number, what to keep, a dry run, the folder and its zone, and the
 // days of change files to keep.
-const PRUNE_FLAGS: ReadonlySet<string> = new Set(['--older-than', '--prune-skip', '--prune-keep-folder', '--prune-keep-list', '--dry-run', '--out', '--timezone', '--keep-runs', '--help', '-h']);
+const PRUNE_FLAGS: ReadonlySet<string> = new Set([
+  '--older-than',
+  '--prune-skip',
+  '--prune-keep-folder',
+  '--prune-keep-list',
+  '--dry-run',
+  '--out',
+  '--timezone',
+  '--keep-runs',
+  '--help',
+  '-h',
+]);
 
 // A prune reads no source, so it takes no source and none of the options of a sync.
 const checkedPrune = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
