@@ -23,6 +23,8 @@ export type TodoTask = {
   readonly categories: ReadonlyArray<string>;
   readonly steps: ReadonlyArray<TodoStep>;
   readonly links: ReadonlyArray<TodoLink>;
+  // True for a task with a rule to come again. Absent from a task done once.
+  readonly repeats?: true;
 };
 
 const DAY_LENGTH = 10;
@@ -69,6 +71,8 @@ const linksOf = (raw: unknown): ReadonlyArray<TodoLink> =>
 // as `normal` is what lets the document say nothing about an ordinary task's importance.
 const NORMAL = 'normal';
 
+const repeatsOf = (raw: Record<string, unknown>): Pick<TodoTask, 'repeats'> => (isRecord(raw['recurrence']) ? { repeats: true } : {});
+
 // `zone` is the one the run counts its days in. Left out, days are counted in UTC.
 export const parseTodoTask = (raw: unknown, zone: string = UTC): TodoTask | undefined => {
   const id = readString(raw, 'id');
@@ -86,5 +90,6 @@ export const parseTodoTask = (raw: unknown, zone: string = UTC): TodoTask | unde
     categories: listOf(raw['categories']).filter((entry): entry is string => typeof entry === 'string'),
     steps: stepsOf(raw['checklistItems']),
     links: linksOf(raw['linkedResources']),
+    ...repeatsOf(raw),
   };
 };

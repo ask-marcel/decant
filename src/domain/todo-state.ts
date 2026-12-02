@@ -8,6 +8,8 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import type { TodoTask } from './todo-task.ts';
 import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Attempts } from './retry-ledger.ts';
 import { compareText } from './utilities/compare-text.ts';
 
@@ -40,7 +42,7 @@ export type TodoState = {
   readonly lastRun: string;
   readonly tasks: Readonly<Record<string, TaskRecord>>;
   readonly retry?: Attempts;
-};
+} & PruneMark;
 
 export type TodoStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -86,6 +88,7 @@ export const parseTodoState = (raw: unknown): Result<TodoState, TodoStateError> 
     lastRun: readString(raw, 'lastRun') ?? '',
     tasks: tasksOf(raw['tasks']),
     retry: parseAttempts(raw['retry']),
+    ...pruneMarkOf(raw),
   });
 };
 

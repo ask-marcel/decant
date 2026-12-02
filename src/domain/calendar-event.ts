@@ -28,6 +28,9 @@ export type CalendarEvent = {
   readonly body: string;
   // The series an exception belongs to, by the id of its master. Absent from an event of no series.
   readonly seriesMasterId?: string;
+  // The end of the rule of a series master: `none` for no end, the last day for an end day, `numbered`
+  // for a count of occurrences. Absent from an event that carries no rule.
+  readonly seriesEnd?: string;
 };
 
 // One occurrence of the calendar in a range, as the calendar view answers for it: a single event, an
@@ -151,6 +154,18 @@ const seriesOf = (raw: Record<string, unknown>): Pick<CalendarEvent, 'seriesMast
   return master.length === 0 ? {} : { seriesMasterId: master };
 };
 
+const RANGE_ENDS: Readonly<Record<string, (range: Record<string, unknown>) => string | undefined>> = {
+  noEnd: () => 'none',
+  endDate: (range) => readString(range, 'endDate'),
+  numbered: () => 'numbered',
+};
+
+const seriesEndOf = (raw: Record<string, unknown>): Pick<CalendarEvent, 'seriesEnd'> => {
+  const range = isRecord(raw['recurrence']) ? raw['recurrence']['range'] : undefined;
+  const end = isRecord(range) ? RANGE_ENDS[readString(range, 'type') ?? '']?.(range) : undefined;
+  return end === undefined ? {} : { seriesEnd: end };
+};
+
 export const parseCalendarEvent = (raw: unknown): CalendarEvent | undefined => {
   const id = readString(raw, 'id');
   if (!isRecord(raw) || id === undefined) return undefined;
@@ -177,6 +192,7 @@ export const parseCalendarEvent = (raw: unknown): CalendarEvent | undefined => {
     lastModified: textOf(raw, 'lastModifiedDateTime'),
     body: textOf(raw['body'], 'content'),
     ...seriesOf(raw),
+    ...seriesEndOf(raw),
   };
 };
 
