@@ -36,6 +36,7 @@ import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { stampIds } from './stamp-ids.ts';
 
 export const PEOPLE_STATE_FILE = '.sync-state.json';
 
@@ -251,6 +252,20 @@ const save = async (deps: SyncPeopleDeps, input: SyncPeopleInput, progressing: P
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
+// The pages written before decant kept the id of their person get it one time, from the record of
+// each person, with no new write of the page: one written in this run has it already and stays as it
+// is. A page that will not take its id is named as failed, and the next run tries again.
+const stampPages = async (deps: SyncPeopleDeps, done: Progressing): Promise<Progressing> => {
+  if (done.state.idsStamped === true) return done;
+  const failures = await stampIds(
+    deps.files,
+    Object.entries(done.state.people).map(([id, record]) => ({ label: record.name, path: record.file, fields: [['user_id', id]] }))
+  );
+  if (failures.length > 0)
+    return { ...done, summary: { ...done.summary, failed: done.summary.failed + failures.length }, notes: { ...done.notes, failed: [...done.notes.failed, ...failures] } };
+  return { ...done, state: { ...done.state, idsStamped: true } };
+};
+
 const writePages = async (
   deps: SyncPeopleDeps,
   input: SyncPeopleInput,
@@ -327,7 +342,7 @@ export const createSyncPeople =
     if (!written.ok) return written;
     const folded = fold(written.value, await Promise.all(work.archive.map((entry) => archiveGone(deps, entry))));
     // Whoever left every roster leaves the ledger too: given up on, they would be named in every report.
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(Object.keys(listed.value))) } };
+    const done = await stampPages(deps, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(Object.keys(listed.value))) } });
     if (chartOwed(state, work, read.people)) await writeOrgChart(deps, directory, fileOf);
     return finish(deps, input, state, done);
   };

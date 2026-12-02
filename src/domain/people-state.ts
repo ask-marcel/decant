@@ -26,6 +26,8 @@ export type PeopleState = {
   readonly source: { readonly kind: 'people'; readonly id: typeof PEOPLE_ID; readonly name: typeof PEOPLE_NAME };
   readonly lastRun: string;
   readonly people: Readonly<Record<string, PersonRecord>>;
+  // True once the pages written before decant kept the id of their person have it.
+  readonly idsStamped?: boolean;
   // The profiles that could not be read and the pages that could not be written, by person id,
   // three runs at most on the same version.
   readonly retry?: Attempts;
@@ -69,6 +71,7 @@ export const parsePeopleState = (raw: unknown): Result<PeopleState, PeopleStateE
     lastRun: readString(raw, 'lastRun') ?? '',
     people: peopleOf(raw['people']),
     retry: parseAttempts(raw['retry']),
+    ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
   });
 };
 

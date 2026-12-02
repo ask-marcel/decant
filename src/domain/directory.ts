@@ -66,6 +66,7 @@ export const personMarks = (colleague: Colleague): Marks => ({
 const fieldsOf = (colleague: Colleague, syncedAt: string): ReadonlyArray<FrontMatterField> => [
   ['source', 'Microsoft 365 directory'],
   ['name', colleague.person.name],
+  ['user_id', colleague.person.id],
   ['title', stated(colleague.person.title)],
   ['department', stated(colleague.person.department)],
   ['manager', colleague.person.manager?.name],

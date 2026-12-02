@@ -1192,6 +1192,7 @@ One page per colleague, and one org chart:
 ---
 source: Microsoft 365 directory
 name: Jane Doe
+user_id: 7c1e...
 title: Head of Operations
 department: Operations
 manager: Dana Farrow
@@ -1213,6 +1214,9 @@ Head of Operations, Operations. Reports to [Dana Farrow](<Dana Farrow.md>).
 
 - [Ann Lee](<Ann Lee.md>)
 ```
+
+`user_id` is the Graph id of the person. The first run of the directory after an upgrade adds it to
+the pages on disk and writes no page again for this.
 
 There is no directory listing in the library (`/users` is not exposed), so the people are found
 through the Teams you belong to: the roster of every one of them, joined by user id, is the

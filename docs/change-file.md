@@ -468,7 +468,8 @@ The org chart (`_org-chart.md`) gives no row.
   whose profile decant could not read.
 
 A page from a run before the rows has no record of its role. Its first change gives `content`,
-not `role`.
+not `role`. The first run after the ids adds `user_id` to each page on disk, with the same rules as
+for a notebook. The state of the directory then holds `idsStamped: true`.
 
 ## The pruned rows
 

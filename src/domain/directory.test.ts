@@ -94,6 +94,7 @@ describe('writing one person as a document', () => {
         '---',
         'source: Microsoft 365 directory',
         'name: Jane Doe',
+        'user_id: jane',
         'title: Head of Operations',
         'department: Operations',
         'manager: Dana Farrow',

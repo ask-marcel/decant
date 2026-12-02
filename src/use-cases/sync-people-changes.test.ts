@@ -175,3 +175,38 @@ describe('the rows of the people directory', () => {
     expect(files.written.has(STATE_PATH)).toBe(false);
   });
 });
+
+describe('the id of the page of a person', () => {
+  it('the page of a person names the id of the person', async () => {
+    const { files } = await sync({});
+
+    expect(files.written.get(`kb/${NOTE}`)).toContain('name: Jane Doe\nuser_id: jane\n');
+  });
+
+  it('the first run after the ids adds them to the pages on disk, with no row', async () => {
+    const { files, seen } = await sync(known(recorded()));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe('---\nname: Jane Doe\nuser_id: jane\n---\n\n# Jane Doe\n');
+    expect(seen.rows).toStrictEqual([]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBe(true);
+  });
+
+  it('a directory whose pages have their ids does not add them again', async () => {
+    const { files } = await sync(known(recorded(), (state) => ({ ...state, idsStamped: true })));
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+
+  it('a page that will not take its id is named as failed, and the next run tries again', async () => {
+    const { files, result } = await sync(known(recorded()), [JANE], { failWrites: 'Jane Doe.md' });
+
+    expect(result.ok && result.value.notes.failed).toStrictEqual([{ path: 'Jane Doe', reason: `its note did not get its ids: cannot write kb/${NOTE}` }]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').idsStamped).toBeUndefined();
+  });
+
+  it('a dry run adds no id', async () => {
+    const { files } = await sync(known(recorded()), [JANE], { dryRun: true });
+
+    expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
+  });
+});
