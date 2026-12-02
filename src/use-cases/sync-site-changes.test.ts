@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { Change } from '../domain/change-row.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
+import { emptyMailboxState, serializeMailboxState, withOwnAddresses } from '../domain/mail-state.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { serializeSiteState } from '../domain/site-state.ts';
@@ -166,5 +167,43 @@ describe('the rows of the files of a library', () => {
 
     expect(result).toEqual({ ok: false, error: refused });
     expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').drives['b!one'].items['01ABC'].cTag).toBe('c1');
+  });
+});
+
+// The addresses the mailbox sync kept for the signed-in user.
+const MAILBOX = { 'kb/Mailbox/.sync-state.json': serializeMailboxState(withOwnAddresses(emptyMailboxState(), ['Ana.Silva@example.com', 'ana@example.org'])) };
+
+describe('who made the change to a file', () => {
+  it('an edit by one of my addresses, in any letter case, is mine', async () => {
+    const { seen } = await sync({ ...known(), ...MAILBOX }, swept([item({ modifiedByAddress: 'ana.silva@EXAMPLE.com' })]));
+
+    expect(seen.rows).toMatchObject([{ kind: 'updated', who: 'me' }]);
+  });
+
+  it('a new file from a different address is from an other person', async () => {
+    const { seen } = await sync(MAILBOX, swept([item({ modifiedByAddress: 'bo.chen@example.com' })]));
+
+    expect(seen.rows).toMatchObject([{ kind: 'added', who: 'other' }]);
+  });
+
+  it('an edit is from an unknown person when the mailbox kept no address', async () => {
+    const { seen } = await sync(known(), swept([item({ modifiedByAddress: 'ana.silva@example.com' })]));
+
+    expect(seen.rows).toMatchObject([{ kind: 'updated', who: 'unknown' }]);
+  });
+
+  it('an edit is from an unknown person when Graph gave no address of the modifier', async () => {
+    const { seen } = await sync({ ...known(), ...MAILBOX }, swept([item()]));
+
+    expect(seen.rows).toMatchObject([{ kind: 'updated', who: 'unknown' }]);
+  });
+
+  // A new name of a folder above the file moves the file and does not change its modifier.
+  it('a move is from an unknown person, whoever changed the file last', async () => {
+    const renamed = item({ cTag: 'c1', path: 'Archive/Contrat.docx', modifiedByAddress: 'ana.silva@example.com' });
+
+    const { seen } = await sync({ ...known(), ...MAILBOX }, swept([renamed]));
+
+    expect(seen.rows).toMatchObject([{ kind: 'moved', who: 'unknown' }]);
   });
 });

@@ -165,9 +165,9 @@ if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
 
 A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
-number. The mailbox, the group inboxes, the Teams chats, the calendar, the To Do lists and the Planner
-plans give rows. The fields,
-their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
+number. The mailbox, the group inboxes, the Teams chats, the calendar, the To Do lists, the Planner
+plans and the files of the libraries (SharePoint sites, OneDrive, Loop workspaces) give rows. The
+fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
 
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
