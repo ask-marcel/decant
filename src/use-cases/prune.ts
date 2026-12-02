@@ -6,6 +6,7 @@ import type { PruneDisk } from './ports/prune-disk.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { mailboxPrunes } from './prune-mailbox.ts';
+import { calendarPrunes } from './prune-calendar.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import { pruneSource } from './prune-steps.ts';
 import type { SourcePrune, SourcePruned } from './prune-steps.ts';
@@ -36,6 +37,7 @@ type Finder = (deps: PruneDeps, input: PruneInput, limit: string) => Promise<Rea
 // Each kind of source a prune knows, in the order the summary lines come.
 const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['mailbox', async (deps, input, limit) => mailboxPrunes(deps, input.keepFolders, limit)],
+  ['calendar', async (deps, _input, limit) => calendarPrunes(deps, limit)],
 ];
 
 // No Graph call: a prune reads the states of the knowledge base and deletes what they say is old. A
