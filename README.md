@@ -70,7 +70,9 @@ Your Loop workspaces are on that list too, shown as `Loop - <workspace>`. A work
 pages in a container no site listing returns, so they are found through the `.pod` manifest each one
 carries; from there a workspace is synced exactly like a site, and `update` refreshes it with the
 rest. A workspace nobody has opened may be missing from the index for a while: sync it by container
-id with `--site-id` when that happens.
+id with `--site-id` when that happens. decant reads a maximum of 5000 manifests. If the index has
+more, decant shows the workspaces that it found and writes the warn line `workspaces.truncated` to
+the log (set `KB_LOG_LEVEL=warn` to see it on standard error).
 
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
 also takes your mailbox, your calendar, the people directory and your Teams chats, after the

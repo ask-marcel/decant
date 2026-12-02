@@ -6,6 +6,8 @@ import { createDriveReaderFromApi, createMarcelCall } from './drive-reader-marce
 
 type Recorded = { readonly name: string; readonly params: Record<string, string>; readonly local: boolean };
 
+type Warned = { readonly event: string; readonly meta?: Readonly<Record<string, unknown>> };
+
 const registry = (
   answers: Readonly<Partial<Record<string, ReadonlyArray<Result<unknown, GraphErrorShape>>>>>,
   recorded: Recorded[]
@@ -46,17 +48,19 @@ const registry = (
 
 const readerFor = (
   answers: Readonly<Partial<Record<string, ReadonlyArray<Result<unknown, GraphErrorShape>>>>>
-): { reader: ReturnType<typeof createDriveReaderFromApi>; recorded: Recorded[]; said: string[] } => {
+): { reader: ReturnType<typeof createDriveReaderFromApi>; recorded: Recorded[]; said: string[]; warned: Warned[] } => {
   const recorded: Recorded[] = [];
   const said: string[] = [];
+  const warned: Warned[] = [];
   const reader = createDriveReaderFromApi({
     graph: {},
     fs: {},
     commands: registry(answers, recorded),
     sleep: async () => undefined,
     notify: (what) => said.push(what),
+    warn: (event, meta) => warned.push({ event, meta }),
   });
-  return { reader, recorded, said };
+  return { reader, recorded, said, warned };
 };
 
 describe('reading SharePoint through the ask-marcel library', () => {
@@ -87,8 +91,34 @@ describe('reading SharePoint through the ask-marcel library', () => {
     // Matched by name, not position: the three listings are asked for together, so where a call
     // lands in the record is not fixed. What matters is that the pod's container id is what gets
     // looked up, and a call that never happened still fails this, since `find` answers undefined.
-    expect(recorded.find((call) => call.name === 'search-all-files')?.params).toEqual({ query: 'filetype:pod' });
+    expect(recorded.find((call) => call.name === 'search-all-files')?.params).toEqual({ query: 'filetype:pod', top: '5000' });
     expect(recorded.find((call) => call.name === 'get-sharepoint-site')?.params).toEqual({ siteId: 'loop.cloud.microsoft,3,4' });
+  });
+
+  it('the search for Loop workspaces asks the index for up to 5000 manifests, not its default 100', async () => {
+    const { reader, recorded } = readerFor({});
+
+    await reader.listSites();
+
+    expect(recorded.find((call) => call.name === 'search-all-files')?.params.top).toBe('5000');
+  });
+
+  it('a Loop search the index cuts still offers the workspaces found and warns that some are missing', async () => {
+    const { reader, warned } = readerFor({
+      'search-all-files': [ok({ value: [{ name: 'Equipe.pod', parentReference: { siteId: 'loop.cloud.microsoft,3,4' } }], truncated: true, note: 'give a larger --top' })],
+      'get-sharepoint-site': [ok({ id: 'contoso,3,4', displayName: 'Equipe', webUrl: 'https://tenant.sharepoint.com/contentstorage/CSP_3' })],
+    });
+
+    expect(await reader.listSites()).toEqual({ ok: true, value: [{ id: 'contoso,3,4', name: 'Loop - Equipe', webUrl: 'https://tenant.sharepoint.com/contentstorage/CSP_3' }] });
+    expect(warned).toEqual([{ event: 'workspaces.truncated', meta: { found: 1 } }]);
+  });
+
+  it('a Loop search the index answers in full warns of nothing', async () => {
+    const { reader, warned } = readerFor({ 'search-all-files': [ok({ value: [{ name: 'Equipe.pod', parentReference: { siteId: 'loop.cloud.microsoft,3,4' } }] })] });
+
+    await reader.listSites();
+
+    expect(warned).toStrictEqual([]);
   });
 
   it('a workspace manifest that names no container is left out rather than filed under nothing', async () => {
@@ -527,6 +557,30 @@ describe('finding the file an address points at', () => {
       ],
     });
     expect(recorded[0]).toMatchObject({ name: 'search-all-files', params: { query: '"QBR.docx"' } });
+  });
+
+  it('the search by name asks the index for up to 5000 files, not its default 100', async () => {
+    const { reader, recorded } = readerFor({});
+
+    await reader.filesNamed('QBR.docx');
+
+    expect(recorded[0]?.params).toEqual({ query: '"QBR.docx"', top: '5000' });
+  });
+
+  it('a name search the index cuts still gives the files found and warns that some are missing', async () => {
+    const hits = [{ id: '01A', name: 'QBR.docx', parentReference: { driveId: 'b!one' } }];
+    const { reader, warned } = readerFor({ 'search-all-files': [ok({ value: hits, truncated: true, note: 'give a larger --top' })] });
+
+    expect(await reader.filesNamed('QBR.docx')).toEqual({ ok: true, value: [{ driveId: 'b!one', itemId: '01A' }] });
+    expect(warned).toEqual([{ event: 'files.truncated', meta: { found: 1 } }]);
+  });
+
+  it('a name search the index answers in full warns of nothing', async () => {
+    const { reader, warned } = readerFor({ 'search-all-files': [ok({ value: [{ id: '01A', name: 'QBR.docx', parentReference: { driveId: 'b!one' } }] })] });
+
+    await reader.filesNamed('QBR.docx');
+
+    expect(warned).toStrictEqual([]);
   });
 
   it('an address Graph cannot resolve fails with what Graph said', async () => {

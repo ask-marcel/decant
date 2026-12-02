@@ -6,6 +6,7 @@ import { parseSiteMembers } from '../domain/site-members.ts';
 import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
+import type { Logger } from '../use-cases/ports/logger.ts';
 
 // The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
 // package really exposes (a command registry whose results are `unknown`), so a test can hand in
@@ -32,6 +33,8 @@ export type MarcelApi = {
   // Says what a long listing is doing while it does it. Optional the way `sleep` is: a test hands in
   // a collector, production hands in a terminal line, and everything else needs neither.
   readonly notify?: (what: string) => void;
+  // Says on the log that an answer is short of what the index holds. Optional the way `notify` is.
+  readonly warn?: Logger['warn'];
   // Converts a file held in memory in a child process the run stops after a time limit
   // (`convert-in-child.ts`), so one file can neither stall the run nor take it down. Absent, as in a
   // test of the Graph calls alone, the library converts the document inside this process.
@@ -182,9 +185,22 @@ const toItemRef = (hit: unknown): ReadonlyArray<ItemRef> => {
   return itemId === undefined || driveId === undefined ? [] : [{ driveId, itemId }];
 };
 
+// The file search gives 100 files when it is not told more, and 5000 at most. A search cut at 100
+// would drop the Loop workspaces and the namesakes after the first 100.
+const SEARCH_TOP = '5000';
+
 export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   const call = createMarcelCall(api);
   const say = api.notify ?? ((): void => undefined);
+  const warn = api.warn ?? ((): void => undefined);
+
+  // The index can hold more files than the search gives: the answer then has `truncated: true`. The
+  // files found are still used, and the log tells how many came back.
+  const hitsOf = (event: string, answer: unknown): ReadonlyArray<unknown> => {
+    const hits = listOf(answer);
+    if (isRecord(answer) && answer['truncated'] === true) warn(event, { found: hits.length });
+    return hits;
+  };
 
   const delta = async (params: Record<string, string>): Promise<Result<DriveDeltaPage, DriveReaderError>> => {
     const raw = await call('get-drive-delta', params);
@@ -263,13 +279,13 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       say('Looking for every site you can read…');
       const [raw, pods, drives] = await Promise.all([
         call('search-all-accessible-sites', { query: '*' }),
-        call('search-all-files', { query: `filetype:${POD_EXTENSION}` }),
+        call('search-all-files', { query: `filetype:${POD_EXTENSION}`, top: SEARCH_TOP }),
         call('list-accessible-drives', {}),
       ]);
       if (!raw.ok) return raw;
       if (!pods.ok) return pods;
       if (!drives.ok) return drives;
-      const workspaces = await workspacesOf(listOf(pods.value));
+      const workspaces = await workspacesOf(hitsOf('workspaces.truncated', pods.value));
       if (!workspaces.ok) return workspaces;
       const listed = [...listOf(raw.value).flatMap(toSite), ...workspaces.value];
       const shared = await sharedSitesOf(listOf(drives.value), listed);
@@ -309,8 +325,8 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
     },
     // The name in quotes, so the search takes it whole and not word by word.
     filesNamed: async (name) => {
-      const raw = await call('search-all-files', { query: `"${name}"` });
-      return raw.ok ? ok(listOf(raw.value).flatMap(toItemRef)) : raw;
+      const raw = await call('search-all-files', { query: `"${name}"`, top: SEARCH_TOP });
+      return raw.ok ? ok(hitsOf('files.truncated', raw.value).flatMap(toItemRef)) : raw;
     },
     delta: async (ref) => delta({ driveId: ref.driveId, itemId: ref.itemId, top: '1000' }),
     deltaFrom: async (cursor) => {
