@@ -1,0 +1,64 @@
+import type { MailboxState } from '../domain/mail-state.ts';
+import { filesOf, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
+import { mailUnits, unusedPictures, withoutThreads } from '../domain/prune-mail.ts';
+import type { PruneUnit } from '../domain/prune-mail.ts';
+import { withPruneMark } from '../domain/prune-mark.ts';
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import { parseJson } from '../domain/utilities/parse-json.ts';
+import type { Files } from './ports/files.ts';
+import type { Logger } from './ports/logger.ts';
+import type { StepError } from './ports/step-error.ts';
+import type { SourcePrune } from './prune-steps.ts';
+import { MAIL_STATE_FILE, writeMailIndexes } from './sync-mailbox.ts';
+
+export type SourcePruneDeps = { readonly files: Files; readonly logger: Logger; readonly kbRoot: string; readonly timezone: string };
+
+// The state of a source as a prune reads it: none when there is no file, and nothing to prune when the
+// file does not read, since a state written over from a guess would lose what the source holds.
+export const readState = async <S>(deps: SourcePruneDeps, path: string, parse: (raw: unknown) => Result<S, { readonly message: string }>): Promise<S | undefined> => {
+  const text = await deps.files.readText(path);
+  if (!text.ok) return undefined;
+  const raw = parseJson(text.value);
+  const state = raw.ok ? parse(raw.value) : raw;
+  if (state.ok) return state.value;
+  deps.logger.warn('prune.state-unusable', { path, cause: state.error.message });
+  return undefined;
+};
+
+export const saveState = async (files: Files, path: string, text: string): Promise<Result<void, StepError>> => {
+  const written = await files.writeText(path, text);
+  return written.ok ? ok(undefined) : err({ step: 'savePruneState', cause: written.error.kind, message: written.error.message });
+};
+
+const heldBy = (state: MailboxState, root: string): ReadonlySet<string> =>
+  new Set(Object.values(state.threads).flatMap((record) => [`${root}/${record.file}`, ...filesOf(record), ...record.inlineImages]));
+
+const threadIdsOf = (pruned: ReadonlyArray<PruneUnit>): ReadonlyArray<string> => pruned.map((unit) => unit.row.key);
+
+// The mailbox, when the knowledge base holds one.
+export const mailboxPrunes = async (deps: SourcePruneDeps, keepFolders: ReadonlyArray<string>, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
+  const root = `${deps.kbRoot}/Mailbox`;
+  const path = `${root}/${MAIL_STATE_FILE}`;
+  const loaded = await readState(deps, path, parseMailboxState);
+  if (loaded === undefined) return [];
+  let current = loaded;
+  return [
+    {
+      name: 'Mailbox',
+      root,
+      units: mailUnits(loaded, root, keepFolders),
+      owed: loaded.pruneOwed ?? [],
+      holds: (file) => heldBy(current, root).has(file),
+      extra: (pruned) => {
+        const records = threadIdsOf(pruned).flatMap((threadId) => current.threads[threadId] ?? []);
+        return unusedPictures(withoutThreads(current, threadIdsOf(pruned)), records);
+      },
+      commit: async (pruned, owed) => {
+        current = withPruneMark(withoutThreads(current, threadIdsOf(pruned)), limit, owed);
+        return saveState(deps.files, path, serializeMailboxState(current));
+      },
+      indexes: async () => writeMailIndexes(deps, current),
+    },
+  ];
+};

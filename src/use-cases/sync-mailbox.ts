@@ -117,7 +117,11 @@ const relativeTo = (kbRoot: string, path: string): string => (path.startsWith(`$
 // A failed write is logged rather than fatal, for the same reason the report's is: the documents
 // themselves already landed, and an index can be rebuilt from them.
 const writeIndexes = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState): Promise<void> => {
-  if (input.dryRun) return;
+  if (!input.dryRun) await writeMailIndexes(deps, state);
+};
+
+// The index pages of the mailbox, drawn whole from a state: a sync and a prune write them alike.
+export const writeMailIndexes = async (deps: Pick<SyncMailboxDeps, 'files' | 'logger' | 'kbRoot' | 'timezone'>, state: MailboxState): Promise<void> => {
   const root = `${mailboxRoot(deps.kbRoot)}/_meta`;
   const files = [
     { path: `${root}/threads.jsonl`, body: renderJsonl(threadRows(state)) },

@@ -1,0 +1,58 @@
+import type { PruneKind } from '../domain/prune-settings.ts';
+import { limitDay } from '../domain/prune-rule.ts';
+import type { Result } from '../domain/result.ts';
+import { ok } from '../domain/result.ts';
+import type { PruneDisk } from './ports/prune-disk.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import type { StepError } from './ports/step-error.ts';
+import { mailboxPrunes } from './prune-mailbox.ts';
+import type { SourcePruneDeps } from './prune-mailbox.ts';
+import { pruneSource } from './prune-steps.ts';
+import type { SourcePrune, SourcePruned } from './prune-steps.ts';
+import type { WriteDown } from './put-aside.ts';
+
+export type PruneInput = {
+  // Units that stopped being live more than this many days before the day of the run are deleted.
+  readonly days: number;
+  readonly dryRun: boolean;
+  readonly skip: ReadonlyArray<PruneKind>;
+  readonly keepFolders: ReadonlyArray<string>;
+  readonly keepList: ReadonlySet<string>;
+  // Where the row of each pruned unit goes, before the state that drops it is saved.
+  readonly recordChanges?: RecordChanges;
+};
+
+export type PruneDeps = SourcePruneDeps & {
+  readonly disk: PruneDisk;
+  readonly owesDelete: WriteDown;
+  // The day of the run, in the zone of the knowledge base.
+  readonly today: () => string;
+};
+
+export type Prune = (input: PruneInput) => Promise<Result<ReadonlyArray<SourcePruned>, StepError>>;
+
+type Finder = (deps: PruneDeps, input: PruneInput, limit: string) => Promise<ReadonlyArray<SourcePrune>>;
+
+// Each kind of source a prune knows, in the order the summary lines come.
+const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
+  ['mailbox', async (deps, input, limit) => mailboxPrunes(deps, input.keepFolders, limit)],
+];
+
+// No Graph call: a prune reads the states of the knowledge base and deletes what they say is old. A
+// source that stops stops the run there, and the sources before it keep what they did.
+export const createPrune =
+  (deps: PruneDeps): Prune =>
+  async (input) => {
+    const limit = limitDay(input.days, deps.today());
+    const rules = { limit, keepList: input.keepList, dryRun: input.dryRun, recordChanges: input.recordChanges };
+    const done: SourcePruned[] = [];
+    for (const [kind, find] of FINDERS) {
+      if (input.skip.includes(kind)) continue;
+      for (const source of await find(deps, input, limit)) {
+        const pruned = await pruneSource(deps, rules, source);
+        if (!pruned.ok) return pruned;
+        done.push(pruned.value);
+      }
+    }
+    return ok(done);
+  };
