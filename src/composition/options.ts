@@ -302,6 +302,10 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
 // with `--yes` can run with no person, so a lapsed sign-in must stop it, not wait for a browser.
 export const asksAPerson = (options: Options): boolean => options.command === 'sync' && !options.assumeYes;
 
+// The command a run that writes holds the knowledge base under. A dry run writes nothing, so it
+// takes no lock and can run beside another decant.
+export const lockCommand = (options: Options): Command | undefined => (options.dryRun ? undefined : options.command);
+
 export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, OptionsError> => {
   let options = DEFAULTS;
   // The flags and the command words of the line, in their order. The value of a flag is not in it.

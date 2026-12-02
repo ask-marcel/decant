@@ -116,9 +116,19 @@ The exit code tells a script how the run ended:
 | 3 | The run finished, and one or more items failed. `kb/_sync-report.md` names them. |
 | 1 | The run stopped before the end, for example because the sign-in lapsed. |
 | 2 | decant did not accept the options. |
+| 4 | Another decant process uses the same knowledge base. decant did nothing. |
 
 A script that copies the knowledge base after each run (a backup, or a commit to git) can continue
 after 0 and after 3.
+
+Only one decant process at a time writes to one knowledge base. Each run that writes (`update`, a
+named run, a sync from the picker, `get`) makes the file `kb/.decant.lock` at its start. The file
+holds the process id, the start time and the command. The run deletes the file at its end, also
+after an error. A second run on the same knowledge base stops at once with exit code 4. Its message
+gives the process id, the command and the start time of the first run. A dry run makes no lock
+file and is not stopped by one. If the process in the file does not run any more (for example, the
+computer stopped), the next run takes the lock. To remove a lock by hand, make sure that no decant
+process runs, then delete `kb/.decant.lock`.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 
@@ -354,6 +364,7 @@ You can give many source flags in one command. decant syncs all the sources that
 ```
 kb/
   .decant.json                      how far back the runs reach (a day, a number of days, or all), and the time zone
+  .decant.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
   _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed
