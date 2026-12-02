@@ -28,6 +28,8 @@ import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { dayIn } from '../domain/zoned-day.ts';
 import { widens } from '../domain/sync-window.ts';
+import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
+import { prunedAway, withAge, withoutAge, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
@@ -131,7 +133,7 @@ const archiveGone = async (deps: SyncCalendarDeps, state: CalendarState, id: str
   if (record === undefined) return state.retry?.[id] === undefined ? NOTHING : { apply: forget, counted: {}, notes: {} };
   const archived = await moveAllAside(deps, record.outputs, record.file, 'archive');
   return {
-    apply: (carried) => forget(withoutEvent(carried, id)),
+    apply: (carried) => forget(withoutAge(withoutEvent(carried, id), id)),
     counted: { archived: 1 },
     notes: { archived: [{ path: record.subject, reason: 'deleted from the calendar' }] },
     rows: [removedChange(itemOf(deps, id), record.file, archived)],
@@ -323,7 +325,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     archived,
   });
   return {
-    apply: (carried) => ({ ...withEvent(carried, event.id, record), retry: owing.retry(carried.retry) }),
+    apply: (carried) => ({ ...withAge(withEvent(carried, event.id, record), event.id, eventAge(event)), retry: owing.retry(carried.retry) }),
     counted: { converted: 1, failed: attached.failed.length, skipped: attached.skipped.length },
     notes: { failed: owing.failed, skipped: attached.skipped },
     rows: row === undefined ? [] : [row],
@@ -346,8 +348,16 @@ const fetchOne = async (deps: SyncCalendarDeps, id: string): Promise<Fetched> =>
 // a run that could not fetch the event put there, which says nothing of an attachment. An event whose
 // note links to what the state no longer holds is written again (`relink`), and so is one of a series
 // written before notes linked their series, when a read fetches it.
+// An event the state does not hold that a prune deleted, or would delete now, is not written again by
+// a whole read: it comes back only with an end after the day of the last prune.
+const prunedEvent = (state: CalendarState, event: CalendarEvent): boolean => {
+  const moment = eventAgeMoment(event);
+  return state.events[event.id] === undefined && prunedAway(state.prunedBefore, moment.age, moment.live);
+};
+
 const wanted = (deps: SyncCalendarDeps, input: SyncCalendarInput, state: CalendarState, event: CalendarEvent, relink: ReadonlySet<string>): boolean =>
-  inReach(deps, input, event) && (changedSince(state, event) || relink.has(event.id) || unlinked(state, event)) && !isGivenUp(state.retry?.[event.id], event.lastModified);
+  inReach(deps, input, event) &&
+  !prunedEvent(state, event) && (changedSince(state, event) || relink.has(event.id) || unlinked(state, event)) && !isGivenUp(state.retry?.[event.id], event.lastModified);
 
 const changedSince = (state: CalendarState, event: CalendarEvent): boolean => state.events[event.id]?.lastModified !== event.lastModified || state.events[event.id]?.owed === true;
 
@@ -596,7 +606,9 @@ const changedIds = (changes: ReadonlyArray<EventChange>): ReadonlyArray<string> 
 export const createSyncCalendar =
   (deps: SyncCalendarDeps): SyncCalendar =>
   async (input) => {
-    const state: CalendarState = { ...(await loadState(deps, `${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
+    const loaded: CalendarState = { ...(await loadState(deps, `${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
+    // A day given by hand that reaches further back than the cursor gets the old events again.
+    const state = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
     const delta = await deltaFor(deps, state, input.since);
     if (!delta.ok) return failed('eventsDelta', delta.error.kind, delta.error.message);
     const ids = changedIds(delta.value.changes);
