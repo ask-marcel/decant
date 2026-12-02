@@ -349,6 +349,34 @@ describe('finding one conversation from what a person holds of it', () => {
     expect(recorded[0]).toEqual({ name: 'get-mail-message', params: { messageId: 'AAMkAGI=', select: 'conversationId' } });
   });
 
+  it('a Message-ID gives the conversation of each copy of the mail, found with a filter on internetMessageId', async () => {
+    const copies = {
+      value: [
+        { id: 'AAMk-inbox', conversationId: 'AAQk-conv' },
+        { id: 'AAMk-sent', conversationId: 'AAQk-conv' },
+      ],
+    };
+    const { reader, recorded } = readerFor({ 'list-mail-messages': ok(copies) });
+
+    expect(await reader.conversationsOfInternetMessageId('<abc@example.com>')).toEqual({ ok: true, value: ['AAQk-conv', 'AAQk-conv'] });
+    expect(recorded[0]).toEqual({ name: 'list-mail-messages', params: { filter: "internetMessageId eq '<abc@example.com>'", select: 'conversationId' } });
+  });
+
+  // A Message-ID can hold a quote, and in an OData text a quote is written two times.
+  it('a quote in a Message-ID is doubled, so the filter reads it as part of the text', async () => {
+    const { reader, recorded } = readerFor({ 'list-mail-messages': ok({ value: [] }) });
+
+    await reader.conversationsOfInternetMessageId("<o'neil@example.com>");
+
+    expect(recorded[0]?.params['filter']).toBe("internetMessageId eq '<o''neil@example.com>'");
+  });
+
+  it('a refusal of the search is passed back, not read as a mail that is not there', async () => {
+    const { reader } = readerFor({ 'list-mail-messages': err({ type: 'api_error', message: 'Graph is busy' }) });
+
+    expect(await reader.conversationsOfInternetMessageId('<abc@example.com>')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
+  });
+
   it('an answer that names no message or no conversation is refused clearly', async () => {
     const { reader } = readerFor({ 'resolve-mail-link': ok({}), 'get-mail-message': ok({ id: 'AAMkAGI=' }) });
 
