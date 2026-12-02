@@ -28,6 +28,14 @@ describe('telling what one thing to get is', () => {
     expect(parseGetTarget('  AAMkAGI2TG93AAA=  ')).toEqual({ ok: true, value: { kind: 'mail', id: 'AAMkAGI2TG93AAA=' } });
   });
 
+  it('a Message-ID in angle brackets is the RFC id of a mail, with the space around it taken off', () => {
+    expect(parseGetTarget(' <abc.123@example.com> ')).toEqual({ ok: true, value: { kind: 'internet-message-id', id: '<abc.123@example.com>' } });
+  });
+
+  it('a Message-ID without its angle brackets gets them back, since a Graph id never holds an @', () => {
+    expect(parseGetTarget('abc.123@example.com')).toEqual({ ok: true, value: { kind: 'internet-message-id', id: '<abc.123@example.com>' } });
+  });
+
   it('an address anywhere else is refused, since nothing says what it is', () => {
     expect(parseGetTarget('https://example.com/file.docx')).toEqual({ ok: false, error: { kind: 'unknown-address', host: 'example.com' } });
     expect(parseGetTarget('')).toEqual({ ok: false, error: { kind: 'empty' } });

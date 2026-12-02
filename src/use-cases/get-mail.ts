@@ -20,7 +20,7 @@ export const PICKED_MAILBOX = 'Picked/Mailbox';
 export type MailTarget = Exclude<GetTarget, { readonly kind: 'file' }>;
 
 export type GetMailDeps = {
-  readonly reader: Pick<MailReader, 'messageOfLink' | 'conversationOf' | 'conversation' | 'messageHeaders'>;
+  readonly reader: Pick<MailReader, 'messageOfLink' | 'conversationOf' | 'conversationsOfInternetMessageId' | 'conversation' | 'messageHeaders'>;
   readonly renderThread: RenderThread;
   // Where the picked threads are written, which is where `renderThread` was built to write.
   readonly mailboxRoot: string;
@@ -33,7 +33,7 @@ export type GetMail = (input: GetMailInput) => Promise<Result<Got, StepError>>;
 const failed = (step: string, cause: string, message: string): Result<never, StepError> => err({ step, cause, message });
 
 // What was typed, as the id of a message: an address in Outlook on the web names one.
-const messageIdOf = async (deps: GetMailDeps, target: MailTarget): Promise<Result<string, StepError>> => {
+const messageIdOf = async (deps: GetMailDeps, target: Exclude<MailTarget, { readonly kind: 'internet-message-id' }>): Promise<Result<string, StepError>> => {
   if (target.kind === 'mail') return ok(target.id);
   const found = await deps.reader.messageOfLink(target.url);
   return found.ok ? found : failed('resolveAddress', found.error.kind, found.error.message);
@@ -51,6 +51,23 @@ const conversationIdOf = async (deps: GetMailDeps, messageId: string): Promise<R
   const found = await deps.reader.conversationOf(messageId);
   if (found.ok) return found;
   return notThisKind(found.error) ? ok(messageId) : failed('findMessage', found.error.kind, found.error.message);
+};
+
+// The copies of one mail in one mailbox, one in Sent Items and one in Inbox, carry the same headers,
+// from which Exchange makes the conversation. So each copy gives the same thread, and the first one
+// is sufficient.
+const conversationOfInternetId = async (deps: GetMailDeps, internetMessageId: string): Promise<Result<string, StepError>> => {
+  const found = await deps.reader.conversationsOfInternetMessageId(internetMessageId);
+  if (!found.ok) return failed('findMessage', found.error.kind, found.error.message);
+  const first = found.value[0];
+  return first === undefined ? failed('findMessage', 'not-found', 'no mail in this mailbox has this Message-ID') : ok(first);
+};
+
+// The conversation that what was typed names.
+const conversationOfTarget = async (deps: GetMailDeps, target: MailTarget): Promise<Result<string, StepError>> => {
+  if (target.kind === 'internet-message-id') return conversationOfInternetId(deps, target.id);
+  const messageId = await messageIdOf(deps, target);
+  return messageId.ok ? conversationIdOf(deps, messageId.value) : messageId;
 };
 
 // The oldest message of the conversation, which is the one that names its thread.
@@ -98,9 +115,7 @@ const write = async (deps: GetMailDeps, input: GetMailInput, conversationId: str
 export const createGetMail =
   (deps: GetMailDeps): GetMail =>
   async (input) => {
-    const messageId = await messageIdOf(deps, input.target);
-    if (!messageId.ok) return messageId;
-    const conversationId = await conversationIdOf(deps, messageId.value);
+    const conversationId = await conversationOfTarget(deps, input.target);
     if (!conversationId.ok) return conversationId;
     const oldest = await oldestOf(deps, conversationId.value);
     return oldest.ok ? write(deps, input, conversationId.value, oldest.value) : oldest;

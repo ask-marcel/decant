@@ -3,9 +3,14 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 
 // The one thing `decant get` is asked for, told apart by what was typed: the address of a file on
-// SharePoint or OneDrive, the address of a mail in Outlook on the web, or the id of a mail. One value
-// is enough for each, since a file's address says which drive it is on and which item it is.
-export type GetTarget = { readonly kind: 'file'; readonly url: string } | { readonly kind: 'mail-link'; readonly url: string } | { readonly kind: 'mail'; readonly id: string };
+// SharePoint or OneDrive, the address of a mail in Outlook on the web, the id of a mail, or its RFC
+// Message-ID. One value is enough for each, since a file's address says which drive it is on and
+// which item it is.
+export type GetTarget =
+  | { readonly kind: 'file'; readonly url: string }
+  | { readonly kind: 'mail-link'; readonly url: string }
+  | { readonly kind: 'mail'; readonly id: string }
+  | { readonly kind: 'internet-message-id'; readonly id: string };
 
 export type GetTargetError = { readonly kind: 'empty' } | { readonly kind: 'unknown-address'; readonly host: string };
 
@@ -23,10 +28,19 @@ const addressed = (url: string): Result<GetTarget, GetTargetError> => {
   return holdsMail(host) ? ok({ kind: 'mail-link', url }) : err({ kind: 'unknown-address', host });
 };
 
+// A Message-ID is written in angle brackets, which a person can leave out when they copy it. A Graph
+// id is base64 with `-` and `_`, so it never holds an `@`, and a Message-ID always holds one.
+const BRACKETED = /^<[^<>]+>$/;
+
+const mailOf = (text: string): GetTarget => {
+  if (BRACKETED.test(text)) return { kind: 'internet-message-id', id: text };
+  return text.includes('@') ? { kind: 'internet-message-id', id: `<${text}>` } : { kind: 'mail', id: text };
+};
+
 export const parseGetTarget = (value: string): Result<GetTarget, GetTargetError> => {
   const text = value.trim();
   if (text.length === 0) return err({ kind: 'empty' });
-  return isAddress(text) ? addressed(text) : ok({ kind: 'mail', id: text });
+  return isAddress(text) ? addressed(text) : ok(mailOf(text));
 };
 
 // The words a site address opens with before the name of the site, which name nothing.

@@ -144,7 +144,8 @@ after the write.
 - The stable key of a mail is its `internetMessageId` (the RFC `Message-ID`). It stays the same
   when the mail moves, and Graph gives the mail a new id. The function `mailKey`
   (`src/domain/message-record.ts`) is the one place that reads this key. Each row, note and index
-  that names a mail by its key uses it.
+  that names a mail by its key uses it. `decant get "<key>"` finds the mail by this key and writes
+  its thread.
 - decant pairs a message before and after by its Graph id, or by its `mailKey`. Thus a mail that
   moved is not a new message and a removed message. A thread that decant wrote before it recorded
   its messages has no key to pair. In such a thread, a mail that moved is one new id and one
