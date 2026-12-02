@@ -546,12 +546,17 @@ source: https://tenant.sharepoint.com/sites/X/Roadmap.pptx?web=1
 site: Espace Contoso
 library: Documents
 path: Projets/Roadmap.pptx
+item_id: "01ABC..."
+drive_id: b!one...
 last_modified: "2026-05-12T09:31:00Z"
 modified_by: Jane Doe
 synced_at: "2026-07-23T14:00:00Z"
 pdf: ./Roadmap.pptx.pdf
 ---
 ```
+
+`item_id` and `drive_id` are the Graph ids of the file and of its library. The id of the file stays
+the same when the file gets a new name or moves to a different folder of its library.
 
 ### How each kind of file is handled
 

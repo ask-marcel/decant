@@ -343,6 +343,13 @@ describe('converting one document out of a library', () => {
     expect(written).toContain('synced_at: "2026-07-23T14:00:00Z"');
   });
 
+  it('the markdown names the ids of the file, which stay the same when the file moves', async () => {
+    const { files } = await run({});
+    const written = files.written.get('kb/Espace Contoso/Documents/Projets/Contrat.docx.md') ?? '';
+
+    expect(written).toContain('item_id: "01ABC"\ndrive_id: b!one\n');
+  });
+
   it('a document at the top of the library lands directly in the library folder', async () => {
     const { outcome } = await run({ name: 'Note.docx', path: 'Note.docx' });
 
