@@ -1,6 +1,9 @@
 import { chatName } from '../domain/chat.ts';
 import type { Chat } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
+import type { Change } from '../domain/change-row.ts';
+import { dayRemoved, dayWritten } from '../domain/chat-changes.ts';
+import type { DayOf } from '../domain/chat-changes.ts';
 import { chatIndexPage, chatsIndexPage } from '../domain/chat-index.ts';
 import {
   CHATS_FOLDER,
@@ -22,7 +25,7 @@ import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { writeDay } from './chat-day.ts';
@@ -30,8 +33,10 @@ import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
 import type { ChatReader } from './ports/chat-reader.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
-import { putAside } from './put-aside.ts';
+import { letGo, setAside } from './put-aside.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 
@@ -50,6 +55,8 @@ export type SyncChatsInput = {
   readonly all?: boolean;
   // Follow one more chat, named by its topic, by somebody in it, or by its id.
   readonly chat?: string;
+  // Where the rows of the days this run writes go, before the state save that holds them.
+  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncChats = (input: SyncChatsInput) => Promise<Result<SourceRun, StepError>>;
@@ -107,6 +114,7 @@ type ChatDone = {
   readonly failed: ReadonlyArray<ReportEntry>;
   readonly skipped: ReadonlyArray<ReportEntry>;
   readonly archived: ReadonlyArray<ReportEntry>;
+  readonly changes: ReadonlyArray<Change>;
 };
 
 const placeOf = (deps: SyncChatsDeps, input: SyncChatsInput, read: ChatRead): DayPlace => ({
@@ -118,12 +126,17 @@ const placeOf = (deps: SyncChatsDeps, input: SyncChatsInput, read: ChatRead): Da
   maxBytes: input.maxBytes,
 });
 
-// A day the chat no longer holds goes under the archive with what it kept beside its note.
-const archiveDay = async (deps: SyncChatsDeps, place: DayPlace, day: string, filed: DayRecord): Promise<ReportEntry> => {
-  for (const missed of await putAside(deps, [filed.file, ...(filed.held ?? [])])) {
-    deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
-  }
-  return { path: `${place.name}/${day}`, reason: 'no message left at the source' };
+// A day the chat no longer holds goes under the archive with what it kept beside its note, and gives
+// its row.
+const archiveDay = async (deps: SyncChatsDeps, place: DayPlace, day: string, filed: DayRecord): Promise<{ readonly entry: ReportEntry; readonly change: Change }> => {
+  const aside = await setAside(deps, [filed.file, ...(filed.held ?? [])]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn('archive.failed', { path: missed.path, cause: missed.error.kind });
+  const archived = aside.moved.find((move) => move.from === filed.file)?.to;
+  return {
+    entry: { path: `${place.name}/${day}`, reason: 'no message left at the source' },
+    change: dayRemoved({ chatId: place.chatId, day, kbRoot: deps.kbRoot }, filed, archived),
+  };
 };
 
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
@@ -132,22 +145,33 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
   const messages = await deps.reader.messages(read.chat.id, read.from);
   if (!messages.ok) {
     deps.logger.warn('chat.unread', { chat: read.chat.id, cause: messages.error.kind });
-    return { written: 0, failed: [{ path: place.name, reason: `its messages could not be read: ${messages.error.message}` }], skipped: [], archived: [] };
+    return { written: 0, failed: [{ path: place.name, reason: `its messages could not be read: ${messages.error.message}` }], skipped: [], archived: [], changes: [] };
   }
   const before = state.chats[read.chat.id];
   const work = dayWork(before, read.from, byDay(messages.value, deps.timezone));
   let record = chatRecord(read, before, input.since);
-  const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[] } = { written: 0, failed: [], skipped: [], archived: [] };
+  const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[] } = {
+    written: 0,
+    failed: [],
+    skipped: [],
+    archived: [],
+    changes: [],
+  };
   for (const day of work.write) {
     const filed = await writeDay(deps, place, day, before?.days[day.day]);
     done.failed.push(...filed.failed);
     done.skipped.push(...filed.skipped);
     if (filed.record === undefined) continue;
+    const of: DayOf = { chatId: read.chat.id, day: day.day, kbRoot: deps.kbRoot };
+    const change = dayWritten({ of, before: before?.days[day.day], after: filed.record, messages: day.messages, archived: filed.archived });
+    if (change !== undefined) done.changes.push(change);
     record = withDay(record, day.day, filed.record);
     done.written += 1;
   }
   for (const [day, filed] of Object.entries(record.days).filter(([held]) => work.gone.includes(held))) {
-    done.archived.push(await archiveDay(deps, place, day, filed));
+    const gone = await archiveDay(deps, place, day, filed);
+    done.archived.push(gone.entry);
+    done.changes.push(gone.change);
     record = withoutDay(record, day);
   }
   return { record, ...done };
@@ -210,6 +234,13 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
     input.concurrency,
     (read) => readChat(deps, input, state, read),
     async (read, done) => {
+      // The rows first: a row on disk with no state is given again by the next run, a state with no row
+      // never is.
+      const recorded = await recordRows(input.recordChanges, done.changes);
+      if (!recorded.ok) {
+        saved = err(recorded.error);
+        return false;
+      }
       progressing = fold(progressing, read, done);
       const record = progressing.state.chats[read.chat.id];
       if (record !== undefined) await writePage(deps, `${chatsRoot(deps.kbRoot)}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record));

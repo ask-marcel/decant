@@ -3,6 +3,7 @@ import type { Chat, ChatKind } from './chat.ts';
 import type { DayMessages } from './chat-document.ts';
 import type { ChatMessage } from './chat-message.ts';
 import { idHash } from './kb-path.ts';
+import { contentMark } from './item-change.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isGivenUp, parseAttempts } from './retry-ledger.ts';
@@ -19,7 +20,9 @@ export const CHATS_SOURCE = { kind: 'chats', id: 'chats', name: 'Chats' } as con
 // One day of a chat already written. `hash` is of the messages the note was made from, so a day read
 // again with nothing changed is not written again; it is empty when a file or a picture of the day did
 // not arrive, which is what has the day made again. `held` is every file the day keeps beside its
-// note, and `links` and `versions` are what the linked files were named and pulled at.
+// note, and `links` and `versions` are what the linked files were named and pulled at. `ids` is a mark
+// of each message of the note, by its id, which the rows of the change file compare: absent from a
+// day written before the rows.
 export type DayRecord = {
   readonly file: string;
   readonly hash: string;
@@ -27,6 +30,7 @@ export type DayRecord = {
   readonly held?: ReadonlyArray<string>;
   readonly links?: Readonly<Record<string, string>>;
   readonly versions?: Readonly<Record<string, string>>;
+  readonly ids?: Readonly<Record<string, string>>;
 };
 
 // One chat already filed. The folder is kept as first given, whatever the chat is renamed to, and the
@@ -81,6 +85,7 @@ const dayOf = (entry: Record<string, unknown>): DayRecord => ({
   held: stringsOf(entry['held']),
   links: namesOf(entry['links']),
   versions: namesOf(entry['versions']),
+  ...(isRecord(entry['ids']) ? { ids: namesOf(entry['ids']) } : {}),
 });
 
 const KINDS: ReadonlyArray<ChatKind> = ['oneOnOne', 'group', 'meeting'];
@@ -192,6 +197,12 @@ export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: s
 // What the note of a day was made from. A message edited, added or deleted changes it. Who wrote a
 // message is left out: the hash stays what it was before decant kept it, so no day is made again for it.
 export const dayHash = (messages: ReadonlyArray<ChatMessage>): string => idHash(JSON.stringify(messages, (key: string, value: unknown) => (key === 'mine' ? undefined : value)));
+
+// What one message shows in the note: a different mark is an edit.
+export const messageMark = (message: ChatMessage): string => contentMark({ text: message.text, files: message.files, pictures: message.pictures });
+
+// The mark of each message of a day, by its id.
+export const dayIds = (messages: ReadonlyArray<ChatMessage>): Readonly<Record<string, string>> => Object.fromEntries(messages.map((message) => [message.id, messageMark(message)]));
 
 // What a read comes to for a chat: the days to write, and the days filed that it no longer holds.
 export type DayWork = { readonly write: ReadonlyArray<DayMessages>; readonly gone: ReadonlyArray<string> };
