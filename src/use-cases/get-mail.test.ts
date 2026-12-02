@@ -132,6 +132,34 @@ describe('getting one mail conversation', () => {
     expect(got).toEqual({ ok: false, error: { step: 'readConversation', cause: 'transient', message: 'Graph is busy' } });
   });
 
+  it('a Message-ID gives the conversation of the mail that carries it, written as one thread', async () => {
+    const { got, asked } = await get({ kind: 'internet-message-id', id: '<reply@example.com>' }, { reader: { messageIds: { '<reply@example.com>': [CONV] } } });
+
+    expect(got).toEqual({ ok: true, value: { path: `kb/Picked/Mailbox/${NOTE}` } });
+    expect(asked[0]).toMatchObject({ conversationIds: [CONV], label: 'Contrat Contoso', root: '<first@example.com>' });
+  });
+
+  it('a Message-ID that two copies of one mail carry, in Inbox and in Sent Items, gives one thread from the first copy', async () => {
+    const { asked } = await get({ kind: 'internet-message-id', id: '<reply@example.com>' }, { reader: { messageIds: { '<reply@example.com>': [CONV, 'AAQkAD-other'] } } });
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.conversationIds).toEqual([CONV]);
+  });
+
+  it('a Message-ID that no mail of the mailbox carries fails at findMessage, saying so', async () => {
+    const { got, asked } = await get({ kind: 'internet-message-id', id: '<unknown@example.com>' });
+
+    expect(got).toEqual({ ok: false, error: { step: 'findMessage', cause: 'not-found', message: 'no mail in this mailbox has this Message-ID' } });
+    expect(asked).toHaveLength(0);
+  });
+
+  it('a busy Graph while the Message-ID is searched fails at findMessage with what Graph said', async () => {
+    const busy = { kind: 'transient', message: 'Graph is busy' } as const;
+    const { got } = await get({ kind: 'internet-message-id', id: '<reply@example.com>' }, { reader: { failCalls: { conversationsOfInternetMessageId: busy } } });
+
+    expect(got).toEqual({ ok: false, error: { step: 'findMessage', cause: 'transient', message: 'Graph is busy' } });
+  });
+
   it('an address that names no message fails at the address', async () => {
     const { got } = await get({ kind: 'mail-link', url: 'https://outlook.office.com/mail/elsewhere' });
 

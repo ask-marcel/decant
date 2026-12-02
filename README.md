@@ -174,7 +174,8 @@ To do this, the calendar reads each event of `kb/Calendar/` one time.
 
 The mailbox gives a row for each thread that changed: a new or removed message, a flag, a category,
 an importance, a read, or an edited draft. It also gives a row for each mail that moved to a
-different folder, with the `Message-ID` of the mail as its key.
+different folder, with the `Message-ID` of the mail as its key. `decant get "<key>"` writes the
+thread of that mail.
 
 ### Get one file or one mail conversation
 
@@ -189,6 +190,7 @@ decant get AAMkAGI2TG93AAA=
 |---|---|
 | The address of a file on SharePoint or OneDrive | That file. This can be the `webUrl` of the file, or a link from "Copy link". decant finds the library and the file from the address, so you do not give two ids |
 | The id of a mail message | The full conversation of that message, with its attachments and its linked files |
+| The RFC `Message-ID` of a mail, for example `"<abc@example.com>"`. This is the `key` of a `moved` mail row in the change file and the `internet_message_id` of a message in a thread note. You can give it with or without the angle brackets | The same conversation. If the mailbox has two copies of the mail, for example one in Sent Items and one in Inbox, decant uses the first copy. The two copies are in the same conversation |
 | The id of a conversation (the `conversationId` that `ask-marcel` prints) | That conversation |
 | The address of a mail in Outlook on the web, on `outlook.office.com`, `outlook.office365.com` or `outlook.cloud.microsoft`. This can be the `webLink` of the message | The same conversation |
 
