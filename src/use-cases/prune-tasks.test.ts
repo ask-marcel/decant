@@ -94,8 +94,8 @@ describe('pruning the tasks of To Do and Planner', () => {
     const hall = { ...task(PLAN_ROOT, 'Book hall', '50'), fingerprint: 'f2' };
     const files = createFilesFake({
       texts: {
-        [`${TODO_ROOT}/.sync-state.json`]: serializeTodoState({ ...todoState({ open }, {}), pruneOwed: [open.file, `${TODO_ROOT}/undated/Send invites.md`] }),
-        [`${PLAN_ROOT}/.sync-state.json`]: serializePlanState({ ...planState({ hall }, {}), pruneOwed: [hall.file, `${PLAN_ROOT}/undated/Print flyers.md`] }),
+        [`${TODO_ROOT}/.sync-state.json`]: serializeTodoState({ ...todoState({ open, later: task(TODO_ROOT, 'Later', 'notStarted') }, {}), pruneOwed: [open.file, `${TODO_ROOT}/undated/Send invites.md`] }),
+        [`${PLAN_ROOT}/.sync-state.json`]: serializePlanState({ ...planState({ hall, later: { ...task(PLAN_ROOT, 'Later', '50'), fingerprint: 'f3' } }, {}), pruneOwed: [hall.file, `${PLAN_ROOT}/undated/Print flyers.md`] }),
         [open.file]: '# Book the venue',
         [hall.file]: '# Book hall',
         [`${TODO_ROOT}/undated/Send invites.md`]: '# Send invites',

@@ -103,7 +103,7 @@ describe('pruning the events of the calendar', () => {
 
   it('a prune killed after its state save leaves the files owed, and the next prune deletes them, but not a note an event holds again', async () => {
     const back = event('Retro', '2026-12-01');
-    const state = { ...stateOf({ retro: back }, { retro: { end: '2026-12-01T09:15:00Z' } }), pruneOwed: ['kb/Calendar/2026-12-01/Retro.md', 'kb/Calendar/2026-01-05/Retro.md'] };
+    const state = { ...stateOf({ retro: back, offsite: event('Offsite', '2026-12-10') }, { retro: { end: '2026-12-01T09:15:00Z' }, offsite: { end: '2026-12-10T17:00:00Z' } }), pruneOwed: ['kb/Calendar/2026-12-01/Retro.md', 'kb/Calendar/2026-01-05/Retro.md'] };
     const files = diskOf(state, { 'kb/Calendar/2026-01-05/Retro.md': '# Retro, old copy' });
     await prune(files);
 
