@@ -5,13 +5,14 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
-import type { Files, FilesError } from './ports/files.ts';
+import type { Files, FilesError, RemoveFile } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import { setAside } from './put-aside.ts';
-import type { WriteDown } from './put-aside.ts';
+import type { NotPutAside, SetAside, WriteDown } from './put-aside.ts';
 
 // `timezone` is the zone the knowledge base counts its days in, which the report gives the days in.
-export type AsideLedgerDeps = { readonly clock: Clock; readonly kbRoot: string; readonly logger: Logger; readonly timezone: string };
+// `removeFile` deletes a file owed a delete. Absent, such a file stays listed.
+export type AsideLedgerDeps = { readonly clock: Clock; readonly kbRoot: string; readonly logger: Logger; readonly timezone: string; readonly removeFile?: RemoveFile };
 
 export type RetryAside = () => Promise<void>;
 
@@ -23,8 +24,9 @@ export type StuckFiles = () => Promise<StuckReport>;
 
 // What a run gets from the ledger: the files it writes through, which keep the ledger in step with
 // what lands on disk, where its sources write down the files they let go that would not move under the
-// archive, the retry at the start of the run, and what the report of the run names.
-export type AsideLedgerRun = { readonly files: Files; readonly writeDown: WriteDown; readonly retry: RetryAside; readonly stuck: StuckFiles };
+// archive, where a prune writes down the files it could not delete, the retry at the start of the run,
+// and what the report of the run names.
+export type AsideLedgerRun = { readonly files: Files; readonly writeDown: WriteDown; readonly owesDelete: WriteDown; readonly retry: RetryAside; readonly stuck: StuckFiles };
 
 const ledgerPath = (kbRoot: string): string => `${kbRoot}/${ASIDE_LEDGER_NAME}`;
 
@@ -135,13 +137,26 @@ export const createAsideLedger = (files: Files, deps: AsideLedgerDeps): AsideLed
   };
 
   // A file handed on that is gone already owes nothing. One still there is written down with what it
-  // holds, so a later run can tell it from a file that takes its path.
-  const writeDown: WriteDown = async (missed) => {
+  // holds, so a later run can tell it from a file that takes its path, and with what it is owed.
+  const owing = async (missed: ReadonlyArray<NotPutAside>, action?: 'delete'): Promise<void> => {
     const present = (await onDisk(files, missed)).filter((entry) => !writtenAt.has(entry.path.toLowerCase()));
     if (present.length === 0) return;
     const digests = await Promise.all(present.map(async (entry) => digestAt(files, entry.path)));
     const at = deps.clock.nowIso();
-    await change((ledger) => present.reduce((carried, entry, index) => stuckAt(carried, entry.path, causeOf(entry.error), at, digests[index]), ledger));
+    await change((ledger) => present.reduce((carried, entry, index) => stuckAt(carried, entry.path, causeOf(entry.error), at, digests[index], action), ledger));
+  };
+
+  // Each file owed a delete that is still the one written down is deleted. With no way to delete, the
+  // file is neither deleted nor failed: it stays listed as it is. A deleted file counts as moved.
+  const deleteOwed = async (entries: ReadonlyArray<StuckFile>): Promise<SetAside> => {
+    const remove = deps.removeFile;
+    const kept: SetAside = { moved: [], failed: [] };
+    if (remove === undefined) return kept;
+    const done = await Promise.all(entries.map(async (entry) => ({ path: entry.path, removed: await remove(entry.path) })));
+    return {
+      moved: done.flatMap((one) => (one.removed.ok ? [{ from: one.path, to: one.path }] : [])),
+      failed: done.flatMap((one) => (one.removed.ok ? [] : [{ path: one.path, error: one.removed.error }])),
+    };
   };
 
   // At the start of a run, before any source writes: each file that is still the one written down
@@ -155,20 +170,25 @@ export const createAsideLedger = (files: Files, deps: AsideLedgerDeps): AsideLed
     if (listed.length === 0) return;
     const standings = await Promise.all(listed.map(async (entry) => ({ entry, standing: await standingOf(files, entry) })));
     const same = standings.filter((one) => one.standing === 'same').map((one) => one.entry);
-    const aside = await setAside(
+    const moved = await setAside(
       { files, clock: deps.clock, kbRoot: deps.kbRoot },
-      same.map((entry) => entry.path)
+      same.filter((entry) => entry.action === undefined).map((entry) => entry.path)
     );
+    const deleted = await deleteOwed(same.filter((entry) => entry.action === 'delete'));
+    const aside: SetAside = { moved: [...moved.moved, ...deleted.moved], failed: [...moved.failed, ...deleted.failed] };
     replaced = standings.filter((one) => one.standing === 'other').map((one) => one.entry);
     const settled = [...standings.filter((one) => one.standing === 'gone').map((one) => one.entry.path), ...replaced.map((entry) => entry.path)];
-    const moved = aside.moved.map((move) => move.from);
+    const gone = aside.moved.map((move) => move.from);
     const at = deps.clock.nowIso();
     await change((ledger) =>
-      aside.failed.reduce((carried, missed) => stuckAt(carried, missed.path, causeOf(missed.error), at, held[missed.path]?.digest), unstuck(ledger, [...settled, ...moved]))
+      aside.failed.reduce(
+        (carried, missed) => stuckAt(carried, missed.path, causeOf(missed.error), at, held[missed.path]?.digest, held[missed.path]?.action),
+        unstuck(ledger, [...settled, ...gone])
+      )
     );
     deps.logger.info('aside.retried', {
-      moved: moved.length,
-      stuck: listed.length - settled.length - moved.length,
+      moved: gone.length,
+      stuck: listed.length - settled.length - gone.length,
       replaced: replaced.length,
     });
   };
@@ -184,5 +204,5 @@ export const createAsideLedger = (files: Files, deps: AsideLedgerDeps): AsideLed
     return unreadable === undefined ? { files: named } : { files: named, unreadable };
   };
 
-  return { files: through, writeDown, retry, stuck };
+  return { files: through, writeDown: async (missed) => owing(missed), owesDelete: async (missed) => owing(missed, 'delete'), retry, stuck };
 };

@@ -9,7 +9,9 @@ import { dayIn } from './zoned-day.ts';
 // that put it aside has forgotten it, so it stays where it was with nothing to name it but this, and
 // the move is still owed. `since` is when it first would not move. `digest` is what the file held
 // then, so a later run moves it only while it is still that file; absent, the file would not read.
-export type StuckFile = { readonly path: string; readonly cause: string; readonly since: string; readonly digest?: string };
+// `action` is `delete` for a file that a prune could not delete: a later run deletes it, never moves
+// it. Absent, the file is owed a move under the archive.
+export type StuckFile = { readonly path: string; readonly cause: string; readonly since: string; readonly digest?: string; readonly action?: 'delete' };
 
 // Keyed by path, the one thing that names such a file.
 export type AsideLedger = Readonly<Record<string, StuckFile>>;
@@ -19,9 +21,16 @@ export const ASIDE_LEDGER_NAME = '.sync-aside.json';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isEntry = (raw: unknown): raw is Omit<StuckFile, 'path'> =>
-  isRecord(raw) && typeof raw['cause'] === 'string' && typeof raw['since'] === 'string' && (raw['digest'] === undefined || typeof raw['digest'] === 'string');
+  isRecord(raw) &&
+  typeof raw['cause'] === 'string' &&
+  typeof raw['since'] === 'string' &&
+  (raw['digest'] === undefined || typeof raw['digest'] === 'string') &&
+  (raw['action'] === undefined || raw['action'] === 'delete');
 
-const withDigest = (digest: string | undefined): { readonly digest?: string } => (digest === undefined ? {} : { digest });
+const withDigest = (digest: string | undefined, action?: 'delete'): { readonly digest?: string; readonly action?: 'delete' } => ({
+  ...(digest === undefined ? {} : { digest }),
+  ...(action === undefined ? {} : { action }),
+});
 
 export type AsideLedgerError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -30,14 +39,14 @@ export type AsideLedgerError = { readonly kind: 'malformed'; readonly message: s
 export const parseAsideLedger = (raw: unknown): Result<AsideLedger, AsideLedgerError> => {
   if (!isRecord(raw)) return err({ kind: 'malformed', message: 'not a ledger' });
   const entries = Object.entries(raw);
-  const stuck = entries.flatMap(([path, entry]) => (isEntry(entry) ? [{ path, cause: entry.cause, since: entry.since, ...withDigest(entry.digest) }] : []));
+  const stuck = entries.flatMap(([path, entry]) => (isEntry(entry) ? [{ path, cause: entry.cause, since: entry.since, ...withDigest(entry.digest, entry.action) }] : []));
   return stuck.length === entries.length ? ok(Object.fromEntries(stuck.map((entry) => [entry.path, entry]))) : err({ kind: 'malformed', message: 'an entry is not one' });
 };
 
 // In the order of the paths, so the file changes only when the files in it do.
 export const serializeAsideLedger = (ledger: AsideLedger): string => {
   const sorted = Object.values(ledger).sort((left, right) => compareText(left.path, right.path));
-  return `${JSON.stringify(Object.fromEntries(sorted.map((entry) => [entry.path, { cause: entry.cause, since: entry.since, ...withDigest(entry.digest) }])), undefined, 2)}\n`;
+  return `${JSON.stringify(Object.fromEntries(sorted.map((entry) => [entry.path, { cause: entry.cause, since: entry.since, ...withDigest(entry.digest, entry.action) }])), undefined, 2)}\n`;
 };
 
 // Why a move failed: the kind of failure, and the system code when the message starts with one
@@ -58,10 +67,10 @@ export const causeOf = (failure: { readonly kind: string; readonly message: stri
 export const digestOf = (text: string): string => contentHash(new TextEncoder().encode(text));
 
 // A file that would not move again keeps the day it first would not, and takes the latest cause and
-// what it holds now.
-export const stuckAt = (ledger: AsideLedger, path: string, cause: string, at: string, digest?: string): AsideLedger => ({
+// what it holds now. `action` says whether the file is owed a delete or, absent, a move.
+export const stuckAt = (ledger: AsideLedger, path: string, cause: string, at: string, digest?: string, action?: 'delete'): AsideLedger => ({
   ...ledger,
-  [path]: { path, cause, since: ledger[path]?.since ?? at, ...withDigest(digest) },
+  [path]: { path, cause, since: ledger[path]?.since ?? at, ...withDigest(digest, action) },
 });
 
 export const unstuck = (ledger: AsideLedger, paths: ReadonlyArray<string>): AsideLedger => Object.fromEntries(Object.entries(ledger).filter(([path]) => !paths.includes(path)));
