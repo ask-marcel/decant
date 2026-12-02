@@ -26,6 +26,9 @@ export const postRef = (groupId: string, threadId: string, postId: string): stri
 
 export type PostRef = { readonly groupId: string; readonly threadId: string; readonly postId: string };
 
+// A post of a group inbox, by the id the rendering path knows it by: all three parts.
+export const isPostRef = (ref: string): boolean => ref.split(REF_SEPARATOR).length === 3;
+
 export const refParts = (ref: string): PostRef | undefined => {
   const [groupId, threadId, postId] = ref.split(REF_SEPARATOR);
   return groupId === undefined || threadId === undefined ? undefined : { groupId, threadId, postId: postId ?? '' };

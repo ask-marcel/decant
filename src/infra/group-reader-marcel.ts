@@ -7,7 +7,7 @@ import type { GroupReader, GroupSummary } from '../use-cases/ports/group-reader.
 import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
 import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
-import { listOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
+import { addressesOf, listOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
 
 // A group inbox reads through the same commands a person would run. 2.5.0 had no group equivalent
 // for three of them, so a post's attachment reached its text and stopped there; 2.6.0 landed all
@@ -90,6 +90,11 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
   };
 
   return {
+    // The same read as the mailbox's: the address you send from, and the one you sign in with.
+    ownAddresses: async () => {
+      const raw = await call('get-current-user', { select: 'mail,userPrincipalName' });
+      return raw.ok ? ok(addressesOf(raw.value)) : raw;
+    },
     listGroups: async () => {
       const raw = await call('list-my-memberships', {});
       return raw.ok ? ok(groupsOf(raw.value)) : raw;

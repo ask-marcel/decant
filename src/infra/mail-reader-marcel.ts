@@ -84,7 +84,7 @@ export const toLinks = (value: unknown): ReadonlyArray<LinkedFile> => {
 // The two addresses `/me` gives for the signed-in mailbox, in lower case since an address matches
 // whatever its case, and each one once. A sign-in name that is not an address is left out, and so is
 // a `mail` an account with no mailbox licence leaves empty.
-const addressesOf = (value: unknown): ReadonlyArray<string> => {
+export const addressesOf = (value: unknown): ReadonlyArray<string> => {
   const named = [readString(value, 'mail'), readString(value, 'userPrincipalName')].filter((entry): entry is string => entry?.includes('@') === true);
   return [...new Set(named.map((entry) => entry.toLowerCase()))].sort(compareText);
 };

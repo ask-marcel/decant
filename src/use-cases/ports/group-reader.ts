@@ -1,6 +1,6 @@
 import type { GroupThread } from '../../domain/group-thread.ts';
 import type { Result } from '../../domain/result.ts';
-import type { MailReaderError, ThreadReader } from './mail-reader.ts';
+import type { MailReader, MailReaderError, ThreadReader } from './mail-reader.ts';
 
 // A Microsoft 365 group the signed-in user belongs to. Belonging is the point: access is
 // membership-gated rather than scope-gated, so a group listed by the tenant's directory but not
@@ -15,4 +15,6 @@ export type GroupReader = ThreadReader & {
   // Newest first, which is the only ordering an incremental sweep can use: group threads have no
   // delta endpoint and Graph refuses `$filter` on the collection.
   readonly threads: (groupId: string) => Promise<Result<ReadonlyArray<GroupThread>, MailReaderError>>;
+  // The addresses the signed-in user sends from, which tell their posts from the posts of others.
+  readonly ownAddresses: MailReader['ownAddresses'];
 };
