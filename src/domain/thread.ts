@@ -1,4 +1,5 @@
 import type { Correspondent, MailMessage } from './mail-message.ts';
+import { isPostRef } from './group-thread.ts';
 import { bareSubject } from './thread-subject.ts';
 import { joinLine, withoutJoinBlocks } from './join-block.ts';
 import { unwrapSafelinks } from './safelink.ts';
@@ -127,11 +128,12 @@ const factsOf = (message: MailMessage, folder: string): string =>
 const id = (label: string, value: string): string => (value.length === 0 ? '' : `${label} \`${value}\``);
 
 // The ids to act on one mail with: the Graph id, the Message-ID that stays when the mail moves, and
-// where Outlook opens it. A post of a group inbox has neither of the last two, and gets no line.
+// where Outlook opens it. A post of a group inbox has only the first, which its rows in the change
+// file name. A mail with none of the last two gets no line.
 const idsOf = (message: MailMessage): string => {
   const internetMessageId = message.internetMessageId ?? '';
   const webLink = message.webLink ?? '';
-  if (internetMessageId.length === 0 && webLink.length === 0) return '';
+  if (internetMessageId.length === 0 && webLink.length === 0 && !isPostRef(message.id)) return '';
   return [id('message_id', message.id), id('internet_message_id', internetMessageId), id('web_link', webLink)].filter((part) => part.length > 0).join(' · ');
 };
 

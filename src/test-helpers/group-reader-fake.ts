@@ -31,6 +31,7 @@ export const createGroupReaderFake = (seed: GroupReaderSeed = {}): GroupReaderFa
       mail.calls.push(`threads:${groupId}`);
       return seed.failThreads === undefined ? ok(seed.threads?.[groupId] ?? []) : err(seed.failThreads);
     },
+    ownAddresses: mail.ownAddresses,
     conversation: mail.conversation,
     messageMarkdown: mail.messageMarkdown,
     attachments: mail.attachments,

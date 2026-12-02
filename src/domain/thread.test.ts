@@ -345,20 +345,26 @@ describe('the ids of each message', () => {
     ]);
   });
 
+  it('a mail with a Message-ID and no Outlook link still gives its ids', () => {
+    expect(sectionOf({ id: 'AAMk-m1', internetMessageId: '<contrat@example.com>', webLink: '' })).toContain(
+      '\n\nmessage_id `AAMk-m1` · internet_message_id `<contrat@example.com>`\n\n'
+    );
+  });
+
   it('an id the source left empty is not written', () => {
     expect(sectionOf({ id: 'AAMk-m1', internetMessageId: '', webLink: link })).toContain(`\n\nmessage_id \`AAMk-m1\` · web_link \`${link}\`\n\n`);
   });
 
-  // A post of a group inbox has no Message-ID, no Outlook link and no read state: its section is as
-  // it was before the mailbox gave its ids.
-  it('a post of a group inbox gets no line of ids and no read state', () => {
-    const post: MailMessage = { id: 'post-1', conversationId: 'g|t', subject: 'Kick-off', received: '2026-05-12T09:31:00Z', hasAttachments: false, to: [], isDeleted: false };
+  // A post of a group inbox has no Message-ID, no Outlook link and no read state. Its Graph id is what
+  // the rows of the change file name.
+  it('a post of a group inbox gets its Graph id alone and no read state', () => {
+    const post: MailMessage = { id: 'g|t|post-1', conversationId: 'g|t', subject: 'Kick-off', received: '2026-05-12T09:31:00Z', hasAttachments: false, to: [], isDeleted: false };
 
     expect(
       renderThread({ subject: 'Kick-off', parts: [{ message: post, body: 'Body.' }] }, 'Europe/Paris')
         .split('\n\n')
         .slice(2)
-    ).toEqual(['Body.']);
+    ).toEqual(['message_id `g|t|post-1`', 'Body.']);
   });
 });
 

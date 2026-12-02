@@ -24,6 +24,17 @@ const readerFor = (
 const THREAD = { id: 'AAQkAD-thread', topic: 'Bi-Monthly Leadership Meeting', lastDeliveredDateTime: '2026-07-20T10:45:14Z', hasAttachments: false };
 
 describe('reading a group inbox through the ask-marcel library', () => {
+  it('your addresses are read as the mailbox reads them, so a post of yours in a group is yours', async () => {
+    const { reader, recorded } = readerFor({ 'get-current-user': [ok({ mail: 'Jane.Doe@Contoso.com', userPrincipalName: 'jane.doe@contoso.com' })] });
+    expect(await reader.ownAddresses()).toEqual({ ok: true, value: ['jane.doe@contoso.com'] });
+    expect(recorded).toEqual([{ name: 'get-current-user', params: { select: 'mail,userPrincipalName' } }]);
+  });
+
+  it('a refused read of your addresses comes back as an error', async () => {
+    const { reader } = readerFor({ 'get-current-user': [err({ type: 'api_error', status: 403, message: 'refused' })] });
+    expect((await reader.ownAddresses()).ok).toBe(false);
+  });
+
   it('only the groups with a mailbox are offered, since a security group has none to read', async () => {
     const { reader } = readerFor({
       'list-my-memberships': [

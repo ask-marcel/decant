@@ -81,7 +81,7 @@ describe('reading a group inbox thread and the posts under it', () => {
     expect(post).not.toHaveProperty('cc');
     expect(post).not.toHaveProperty('folderId');
     expect(post).not.toHaveProperty('flag');
-    expect(rendered).toContain('## 2026-07-20 10:45 — Dana Farrow\n\nfrom d.farrow@example.com\n\nAgreed.');
+    expect(rendered).toContain('## 2026-07-20 10:45 — Dana Farrow\n\nfrom d.farrow@example.com\n\nmessage_id `0d3b-group|AAQkAD-thread|AAMkAD-post`\n\nAgreed.');
   });
 
   it('a post with no id is no post, and neither is a payload that is not a record', () => {
