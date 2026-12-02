@@ -141,7 +141,15 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   if (held !== undefined) return notPosted(context, state, post, title, aside, held);
   const written = await deps.files.writeText(
     file,
-    renderPostDocument({ post, team: input.team.name, channel: channel.name, markdown: markdown.value, syncedAt: deps.clock.nowIso() })
+    renderPostDocument({
+      post,
+      team: input.team.name,
+      teamId: input.team.id,
+      channel: channel.name,
+      channelId: channel.id,
+      markdown: markdown.value,
+      syncedAt: deps.clock.nowIso(),
+    })
   );
   if (!written.ok) {
     deps.logger.warn('post.failed', { post: post.id, cause: written.error.kind });

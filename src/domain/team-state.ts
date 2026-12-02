@@ -1,4 +1,4 @@
-import type { ChannelPost } from './channel-post.ts';
+import type { ChannelPost, PostMessage } from './channel-post.ts';
 import { postTitle } from './channel-post.ts';
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
@@ -20,14 +20,36 @@ export const teamRootName = (name: string): SafeRelPath => safeRelPath([CATEGORY
 // reply moves it as surely as an edit does; `file` is what moves aside when the post is refiled
 // under a later day or deleted; `title` is what is left to call it by once the channel has dropped it.
 // `from` is who wrote the post, which the channel page lists it by. Absent from a post written before it
-// was kept, until the post changes.
-export type PostRecord = { readonly file: string; readonly lastModified: string; readonly title: string; readonly from?: string };
+// was kept, until the post changes. `messages` is a mark of the root and of each reply, by id, which
+// the rows of the change file compare: `deleted`, or the time of the last edit (empty when never).
+// Absent from a post written before the rows, until a delta with the replies reads it.
+export type PostRecord = {
+  readonly file: string;
+  readonly lastModified: string;
+  readonly title: string;
+  readonly from?: string;
+  readonly messages?: Readonly<Record<string, string>>;
+};
+
+export const DELETED = 'deleted';
+
+// The mark of each message of a post, by its id.
+export const messageMarks = (messages: ReadonlyArray<PostMessage>): Readonly<Record<string, string>> =>
+  Object.fromEntries(messages.map((message) => [message.id, message.deleted ? DELETED : message.edited]));
 
 // A channel is to a team what a library is to a site: it holds its own cursor and its own posts,
 // and a team's state is the set of them. The name is kept so `update` can refresh a channel without
 // listing the team's channels again. `since` is the day the cursor was taken reaching back to,
 // absent when it reached everything: a run reaching further back reads the channel from the start.
-export type ChannelState = { readonly name: string; readonly deltaLink?: string; readonly since?: string; readonly posts: Readonly<Record<string, PostRecord>> };
+// `replies` says the cursor was taken with the replies of each post: a cursor from before the rows was
+// not, and the channel is read again from the start one time.
+export type ChannelState = {
+  readonly name: string;
+  readonly deltaLink?: string;
+  readonly since?: string;
+  readonly replies?: boolean;
+  readonly posts: Readonly<Record<string, PostRecord>>;
+};
 
 export type TeamState = {
   readonly version: typeof TEAM_STATE_VERSION;
@@ -56,16 +78,26 @@ const recordsOf = <T>(raw: unknown, parse: (entry: Record<string, unknown>) => T
   return Object.fromEntries(Object.entries(raw).flatMap(([key, entry]) => (isRecord(entry) ? [[key, parse(entry)] as const] : [])));
 };
 
+const marksOf = (raw: unknown): Pick<PostRecord, 'messages'> =>
+  isRecord(raw) ? { messages: Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {};
+
 const postOf = (entry: Record<string, unknown>): PostRecord => ({
   file: readString(entry, 'file') ?? '',
   lastModified: readString(entry, 'lastModified') ?? '',
   title: readString(entry, 'title') ?? '',
   from: readString(entry, 'from'),
+  ...marksOf(entry['messages']),
 });
 
 const channelOf = (entry: Record<string, unknown>): ChannelState => {
   const deltaLink = readString(entry, 'deltaLink');
-  return { name: readString(entry, 'name') ?? '', ...(deltaLink === undefined ? {} : { deltaLink }), since: readString(entry, 'since'), posts: recordsOf(entry['posts'], postOf) };
+  return {
+    name: readString(entry, 'name') ?? '',
+    ...(deltaLink === undefined ? {} : { deltaLink }),
+    since: readString(entry, 'since'),
+    ...(entry['replies'] === true ? { replies: true } : {}),
+    posts: recordsOf(entry['posts'], postOf),
+  };
 };
 
 export const parseTeamState = (raw: unknown): Result<TeamState, TeamStateError> => {
@@ -87,9 +119,19 @@ const channelIn = (state: TeamState, channelId: string, name: string): ChannelSt
 const withChannel = (state: TeamState, channelId: string, channel: ChannelState): TeamState => ({ ...state, channels: { ...state.channels, [channelId]: channel } });
 
 // The day a cursor was taken reaching back to moves with it, and stays behind with it: no day means
-// it reached everything.
+// it reached everything. Each cursor is taken with the replies.
 export const withChannelCursor = (state: TeamState, channelId: string, name: string, deltaLink: string | undefined, since?: string): TeamState =>
-  withChannel(state, channelId, { ...channelIn(state, channelId, name), name, ...(deltaLink === undefined ? {} : { deltaLink, since }) });
+  withChannel(state, channelId, { ...channelIn(state, channelId, name), name, ...(deltaLink === undefined ? {} : { deltaLink, since, replies: true }) });
+
+// The marks of the posts that the delta gave again with the same change time, kept for a post on
+// record that has none: its note stays as it is, and its next change gives a row with ids.
+export const withMarks = (state: TeamState, channelId: string, posts: ReadonlyArray<ChannelPost>): TeamState =>
+  posts.reduce((carried, post) => {
+    const channel = carried.channels[channelId];
+    const record = channel?.posts[post.id];
+    if (channel === undefined || record === undefined || post.messages === undefined || record.lastModified !== post.lastModified) return carried;
+    return withChannel(carried, channelId, { ...channel, posts: { ...channel.posts, [post.id]: { ...record, messages: messageMarks(post.messages) } } });
+  }, state);
 
 export const withPost = (state: TeamState, channelId: string, name: string, postId: string, record: PostRecord): TeamState => {
   const channel = channelIn(state, channelId, name);
