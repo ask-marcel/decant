@@ -14,12 +14,16 @@ import {
 import type { GroupState } from '../domain/group-state.ts';
 import { threadRef } from '../domain/group-thread.ts';
 import type { GroupThread } from '../domain/group-thread.ts';
+import type { Change } from '../domain/change-row.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
+import type { ThreadSource } from '../domain/mail-changes.ts';
 import { abandonedThreads, filesOf, storesWithout } from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { MAX_CONVERSION_ATTEMPTS } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { sourceLabel } from '../domain/sync-state.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -30,6 +34,8 @@ import { inOrder, inPool } from './in-pool.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
@@ -63,6 +69,8 @@ export type SyncGroupInput = {
   readonly concurrency: number;
   // Only threads last written to on or after this day are filed; absent, every thread is.
   readonly since?: string;
+  // Where the rows of the threads this run writes go, before the state save that holds them.
+  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncGroup = (input: SyncGroupInput) => Promise<Result<SourceRun, StepError>>;
@@ -123,12 +131,24 @@ const recordThread = (
   attachments: { ...state.attachments, ...thread.attachments },
 });
 
-type Rendered = { readonly apply: (state: GroupState) => GroupState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
+type Rendered = {
+  readonly apply: (state: GroupState) => GroupState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly changes?: ReadonlyArray<Change>;
+};
 
 // Where the group's own folder is, the thread folders already on disk under it, and the renderer that
 // writes into it: one for the run, since it holds the pictures the run converts, so threads written
-// side by side convert a new picture once.
-type GroupPlace = { readonly root: string; readonly onDisk: FoldersOnDisk; readonly render: RenderThread };
+// side by side convert a new picture once. Also the source its rows name, and the addresses that are
+// yours, which tell your posts from the posts of others.
+type GroupPlace = {
+  readonly root: string;
+  readonly onDisk: FoldersOnDisk;
+  readonly render: RenderThread;
+  readonly source: ThreadSource;
+  readonly own: ReadonlyArray<string>;
+};
 
 const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: GroupState, place: GroupPlace, thread: GroupThread): Promise<Rendered> => {
   const threadId = threadIdOf(thread.id);
@@ -153,7 +173,8 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, place, thread.id, NO_MESSAGE_LEFT);
   // What the write before held and this one did not write again, put aside as the mailbox does.
-  return writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (done) => owing(state, thread.id, done));
+  const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) => owing(state, thread.id, written));
+  return { ...done, changes: threadChanges(place.source, threadId, state.threads[thread.id], rendered.value.thread.record, place.own) };
 };
 
 const attemptsFor = (state: GroupState, threadId: string): number => (state.retry[threadId]?.attempts ?? 0) + 1;
@@ -169,7 +190,8 @@ const emptied = async (deps: SyncGroupDeps, state: GroupState, place: GroupPlace
     const gone = withoutGroupThread(carried, threadId);
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
   };
-  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] } };
+  const change = threadRemoved(place.source, threadIdOf(threadId), known, aside.to === undefined ? undefined : relativeTo(deps.kbRoot, aside.to));
+  return { apply, counted: { archived: 1 }, notes: { archived: [aside.entry] }, changes: [change] };
 };
 
 // A thread whose note would not move keeps its record and is tried again on the next run, three times
@@ -250,6 +272,23 @@ const abandonedNotes = (notes: RunNotes, before: GroupState, after: GroupState, 
 
 const labelOf = (input: SyncGroupInput): string => sourceLabel({ name: input.group.name, kind: 'group' });
 
+// The addresses you send from, read once a run. A failed read gives none: each new post is then
+// taken as from somebody else, and the run goes on.
+const ownAddresses = async (deps: SyncGroupDeps): Promise<ReadonlyArray<string>> => {
+  const own = await deps.reader.ownAddresses();
+  if (own.ok) return own.value;
+  deps.logger.warn('group.owner-unread', { cause: own.error.kind });
+  return [];
+};
+
+const placeOf = async (deps: SyncGroupDeps, input: SyncGroupInput, root: string): Promise<GroupPlace> => ({
+  root,
+  onDisk: await threadFoldersOn(deps.files, root),
+  render: deps.renderThreadFor(root, input.group.name),
+  source: { sourceKind: 'group', source: labelOf(input), root: groupRootName(input.group.name), folders: false, fields: { groupId: input.group.id } },
+  own: await ownAddresses(deps),
+});
+
 // A thread whose note would not move aside, out of tries.
 const stuckFor = (record: RetryRecord | undefined): boolean => record !== undefined && record.attempts >= MAX_CONVERSION_ATTEMPTS && record.reason.startsWith(NOT_MOVED);
 
@@ -289,8 +328,14 @@ const render = async (
   let current = state;
   let summary = EMPTY;
   let notes = NO_NOTES;
-  const place = { root, onDisk: await threadFoldersOn(deps.files, root), render: deps.renderThreadFor(root, input.group.name) };
+  const place = await placeOf(deps, input, root);
   const gone = await unlisted(deps, input, current, place, listing);
+  // The rows of the threads gone first: the saves below hold them out of the state.
+  const goneRows = await recordRows(
+    input.recordChanges,
+    gone.flatMap((done) => done.changes ?? [])
+  );
+  if (!goneRows.ok) return err(goneRows.error);
   current = gone.reduce((carried, done) => done.apply(carried), current);
   summary = counted(summary, gone);
   notes = noted(notes, gone);
@@ -309,6 +354,13 @@ const render = async (
       return outcome;
     },
     inOrder(threads, async (_thread, done) => {
+      // The row first: a row on disk with no state is given again by the next run, a state with no row
+      // never is.
+      const recorded = await recordRows(input.recordChanges, done.changes ?? []);
+      if (!recorded.ok) {
+        unsaved = err(recorded.error);
+        return false;
+      }
       const advanced = done.apply(current);
       const saved = await save(deps, `${root}/${GROUP_STATE_FILE}`, advanced);
       if (!saved.ok) {

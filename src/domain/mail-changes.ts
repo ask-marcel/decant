@@ -15,6 +15,8 @@ export type ThreadSource = {
   readonly source: string;
   readonly root: string;
   readonly folders: boolean;
+  // The fields of the source that each of its rows carries.
+  readonly fields?: Pick<Change, 'groupId'>;
 };
 
 export const MAILBOX_SOURCE: ThreadSource = { sourceKind: 'mailbox', source: 'Mailbox', root: 'Mailbox', folders: true };
@@ -169,6 +171,7 @@ export const threadChanges = (
             when: whenOf(added, changed),
             ...paths,
             threadId,
+            ...source.fields,
             newMessageIds: added.map((held) => held.id),
             removedMessageIds: removedIds,
             ...foldersOf(source, folder, before !== undefined && previous !== folder ? previous : null),
@@ -187,6 +190,7 @@ export const threadRemoved = (source: ThreadSource, threadId: string, before: Th
   path: notePath(source, before),
   ...(archivePath === undefined ? {} : { archivePath }),
   threadId,
+  ...source.fields,
   newMessageIds: [],
   removedMessageIds: before.messageIds,
   ...foldersOf(source, folderOf(before), null),

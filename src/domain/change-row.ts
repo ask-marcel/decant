@@ -45,6 +45,8 @@ export type Change = {
   readonly removedMessageIds?: ReadonlyArray<string>;
   readonly folder?: string | null;
   readonly previousFolder?: string | null;
+  // The Graph id of the group of a group inbox.
+  readonly groupId?: string;
 };
 
 export const RUNS_FOLDER = '_runs';
@@ -74,6 +76,7 @@ const SPECIFIC: ReadonlyArray<readonly [keyof Change, string]> = [
   ['removedMessageIds', 'removed_message_ids'],
   ['folder', 'folder'],
   ['previousFolder', 'previous_folder'],
+  ['groupId', 'group_id'],
 ];
 
 // One line of the change file: the common fields always, null when absent, then the fields of the
