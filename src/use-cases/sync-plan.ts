@@ -412,7 +412,10 @@ export const createSyncPlan =
     const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, input, entry))));
     // A task the plan no longer holds leaves the ledger too: given up on, it would be named in every report.
     // The age of each task listed, written or not, so a prune can tell when a done task was completed.
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(plan.value.tasks.map((task) => task.id))), ages: agesOf(plan.value.tasks, planAge) } };
+    const done = {
+      ...folded,
+      state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(plan.value.tasks.map((task) => task.id))), ages: agesOf(plan.value.tasks, planAge) },
+    };
     // A task whose details failed this run still has its card, and the board is drawn again with it; a
     // plan that moved draws it in its new folder.
     if (boardOwed(work.length + gone.length + opening.summary.failed, state, former)) await writeBoard(deps, input, roots, entries, plan.value.buckets, names);

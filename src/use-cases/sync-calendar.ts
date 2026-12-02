@@ -357,7 +357,9 @@ const prunedEvent = (state: CalendarState, event: CalendarEvent): boolean => {
 
 const wanted = (deps: SyncCalendarDeps, input: SyncCalendarInput, state: CalendarState, event: CalendarEvent, relink: ReadonlySet<string>): boolean =>
   inReach(deps, input, event) &&
-  !prunedEvent(state, event) && (changedSince(state, event) || relink.has(event.id) || unlinked(state, event)) && !isGivenUp(state.retry?.[event.id], event.lastModified);
+  !prunedEvent(state, event) &&
+  (changedSince(state, event) || relink.has(event.id) || unlinked(state, event)) &&
+  !isGivenUp(state.retry?.[event.id], event.lastModified);
 
 const changedSince = (state: CalendarState, event: CalendarEvent): boolean => state.events[event.id]?.lastModified !== event.lastModified || state.events[event.id]?.owed === true;
 
