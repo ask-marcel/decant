@@ -7,6 +7,8 @@ import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { renderTaskDocument } from '../domain/todo-document.ts';
 import { todoIndexPage } from '../domain/todo-index.ts';
+import { prunedAway } from '../domain/prune-mark.ts';
+import { agesOf, prunedTodo, todoAge } from '../domain/prune-tasks.ts';
 import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
 import type { PlannedTask, TaskRecord, TodoState } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
@@ -238,7 +240,9 @@ const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, sta
   deps.progress.done();
   if (!written.ok) return written;
   const gone = await Promise.all(work.archive.map((entry) => archiveGone(deps, input, entry)));
-  const done = holding(fold(written.value, gone), tasks);
+  const held = holding(fold(written.value, gone), tasks);
+  // The age of each task listed, written or not, so a prune can tell when a done task was completed.
+  const done = { ...held, state: { ...held.state, ages: agesOf(tasks, todoAge) } };
   // Saved once at the end as well as per window, so a run that found nothing to write still stamps
   // its own file: without it the state carried the date of the last run that happened to find work,
   // and the run report called the list stale on the strength of that.
@@ -250,6 +254,14 @@ const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, sta
   return ok({ id: input.list.id, source: input.list.name, summary: done.summary, notes });
 };
 
+// To Do is read whole each run, so a task a prune deleted is listed again each run: one the state does
+// not hold that a prune would delete now stays out. A task opened again, or completed again later, comes
+// back.
+const pruned = (state: TodoState, task: TodoTask): boolean => {
+  const moment = prunedTodo(task);
+  return state.tasks[task.id] === undefined && prunedAway(state.prunedBefore, moment.age, moment.live);
+};
+
 export const createSyncTodo =
   (deps: SyncTodoDeps): SyncTodo =>
   async (input) => {
@@ -257,9 +269,10 @@ export const createSyncTodo =
     const loaded = await loadState(deps, `${roots.root}/${TODO_STATE_FILE}`, input.list);
     const listed = await deps.reader.tasks(input.list.id);
     if (!listed.ok) return failed('listTasks', listed.error.kind, listed.error.message);
+    const tasks = listed.value.filter((task) => !pruned(loaded, task));
     if (input.dryRun) {
-      const work = todoWorklist(roots.root, loaded, listed.value, deps.pathBudget);
+      const work = todoWorklist(roots.root, loaded, tasks, deps.pathBudget);
       return ok({ id: input.list.id, source: input.list.name, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
     }
-    return sweep(deps, input, roots, { ...loaded, version: TODO_STATE_VERSION }, listed.value);
+    return sweep(deps, input, roots, { ...loaded, version: TODO_STATE_VERSION }, tasks);
   };
