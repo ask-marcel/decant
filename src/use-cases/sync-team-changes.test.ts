@@ -275,3 +275,35 @@ describe('the rows a team gives for the change file', () => {
     expect((await changesOf({ posts: [post('2026-09-02T09:00:00Z', [ROOT_MESSAGE])], dryRun: true })).changes).toStrictEqual([]);
   });
 });
+
+describe('the first run on a cursor taken without the replies', () => {
+  const unmarked: PostRecord = { file: FILE, lastModified: '2026-09-02T09:00:00Z', title: 'Post a' };
+
+  it('reads the channel again from the start, writes no post that did not change, and keeps the marks of its messages', async () => {
+    const { calls, changes, files } = await changesOf({ state: filed(unmarked, false), posts: [post('2026-09-02T09:00:00Z', [ROOT_MESSAGE, REPLY])] });
+    expect(calls).toEqual([`postsDelta:${GENERAL.id}:${CURSOR}`, `postsDelta:${GENERAL.id}:fresh`]);
+    expect(changes).toStrictEqual([]);
+    expect(postsIn(files.written.get(STATE_PATH))['a']?.messages).toEqual({ a: '', r1: '' });
+  });
+});
+
+describe('the rows of a team on disk before its state', () => {
+  it('the row of a new post is recorded while the state file does not yet hold the post', async () => {
+    const { stateAtRecord, files } = await changesOf({ posts: [post('2026-09-02T09:00:00Z', [ROOT_MESSAGE])] });
+    expect(stateAtRecord).toHaveLength(1);
+    expect(postsIn(stateAtRecord[0])['a']).toBeUndefined();
+    expect(postsIn(files.written.get(STATE_PATH))['a']).toBeDefined();
+  });
+
+  it('a row that cannot be written stops the team before the post is saved', async () => {
+    const { result, files } = await changesOf({ posts: [post('2026-09-02T09:00:00Z', [ROOT_MESSAGE])], refuseRows: true });
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(postsIn(files.written.get(STATE_PATH))['a']).toBeUndefined();
+  });
+
+  it('a row of a deleted post that cannot be written stops the team while the state still holds the post', async () => {
+    const { result, files } = await changesOf({ state: filed(), posts: [post('2026-09-07T09:00:00Z', undefined, { deleted: true })], refuseRows: true });
+    expect(result).toEqual(err({ step: 'recordChanges', cause: 'write-failed', message: 'disk full' }));
+    expect(postsIn(files.written.get(STATE_PATH))['a']).toBeDefined();
+  });
+});

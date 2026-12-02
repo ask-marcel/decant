@@ -150,6 +150,7 @@ const run = async (
     todo: { taskLists: async () => (seeds.failTodo === true ? err({ kind: 'permanent' as const, message: 'MailboxNotEnabledForRESTAPI' }) : ok(seeds.todoLists ?? [])) },
     syncTeam: async (input) => {
       teamRuns.push({ team: input.team.name, channels: input.channels.map((channel) => channel.name) });
+      rowsHandedTo.push({ source: input.team.name, recordChanges: input.recordChanges });
       reached.push({ kind: 'team', since: input.since });
       if (fails('team')) return busy('team');
       return ok({ ...SOURCE_RUN, id: input.team.id, source: input.team.name });
@@ -2034,6 +2035,12 @@ describe('the rows a run records as it goes', () => {
     const group = { id: '0d3b-group', name: 'Northwind Leadership Team', mail: 'NorthwindLeadershipTeam@example.com' };
     const { rowsHandedTo } = await run([], { groupId: '0d3b-group', recordChanges }, { groups: [group] });
     expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership Team', recordChanges }]);
+  });
+
+  it('a team gets the place to record its rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const { rowsHandedTo } = await run(['3', '2'], { recordChanges }, { teams: [{ id: 'team-1', name: 'Northwind Leadership' }] });
+    expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership', recordChanges }]);
   });
 
   it('the chats get the place to record their rows that the run was given', async () => {
