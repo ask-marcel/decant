@@ -56,11 +56,15 @@ describe('one day of a chat as a note', () => {
         '',
         '### 10:15 · Jane Doe',
         '',
+        'message_id `1794536130123`',
+        '',
         'Here is the budget.',
         '',
         '- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md)',
         '',
         '### 10:20 · Li Wei',
+        '',
+        'message_id `1794536430123`',
         '',
         'Look: ![picture](2026-11-13/_inline/1794536430123-1.png)',
         '',
@@ -88,6 +92,8 @@ describe('one day of a chat as a note', () => {
     expect(rendered).toContain(
       [
         '### 10:15 · Jane Doe',
+        '',
+        'message_id `1794536130123`',
         '',
         '- Notes.docx: permanent: 403 Forbidden',
         '- [Plan \\[v2\\] (final).pptx](<2026-11-13/_linked/Plan [v2] (final).pptx.md>): larger than the 50 MB cap',
@@ -156,7 +162,7 @@ describe('a message that arrived as markdown', () => {
     ].join('\n');
     const rich = noted({ text, pictures: 1 }, { pictures: [{ link: '2026-11-13/_inline/1794536130123-1.png' }] });
 
-    const body = renderDayNote(note({ messages: [rich] })).split('### 10:15 · Jane Doe\n\n')[1];
+    const body = renderDayNote(note({ messages: [rich] })).split('### 10:15 · Jane Doe\n\nmessage_id `1794536130123`\n\n')[1];
 
     expect(body).toBe(
       [

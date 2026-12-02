@@ -56,8 +56,8 @@ const HTML_NAME = 'chat.html';
 // A message as it was read, and the HTML it has to convert, when it has any.
 type ReadMessage = { readonly message: ChatMessage; readonly html: string | undefined };
 
-const readMessage = (entry: unknown): ReadonlyArray<ReadMessage> => {
-  const message = parseChatMessage(entry);
+const readMessage = (entry: unknown, ownId: string | undefined): ReadonlyArray<ReadMessage> => {
+  const message = parseChatMessage(entry, ownId);
   return message === undefined ? [] : [{ message, html: chatMessageHtml(entry) }];
 };
 
@@ -86,13 +86,20 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     return texts;
   };
 
+  // Who is signed in, asked of Graph once for the reader: the chats and the messages both need it.
+  let signedIn: Promise<Result<unknown, ChatReaderError>> | undefined;
+  const me = async (): Promise<Result<unknown, ChatReaderError>> => {
+    signedIn ??= call('get-current-user', { select: 'id' });
+    return signedIn;
+  };
+
   return {
     // Who is signed in is asked of Graph first: it is what takes them off the members a chat is named
     // by, and a sign-in that lapsed for every source shows here as what it is.
     listChats: async () => {
-      const me = await call('get-current-user', { select: 'id' });
-      if (!me.ok) return me;
-      const ownId = readString(me.value, 'id');
+      const own = await me();
+      if (!own.ok) return own;
+      const ownId = readString(own.value, 'id');
       const chats: Chat[] = [];
       const seen = new Set<string>();
       let params: Record<string, string> | undefined = { pageSize: CHATS_PAGE };
@@ -107,7 +114,10 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     },
     // The library walks twenty pages a call and says when there is more: the walk goes on from the
     // state it hands back, until it says there is none.
+    // A read that does not know who is signed in still reads: its messages only do not say whose they are.
     messages: async (chatId, since) => {
+      const own = await me();
+      const ownId = own.ok ? readString(own.value, 'id') : undefined;
       const read: ReadMessage[] = [];
       const seen = new Set<string>();
       const always = { chatId, skipSystem: 'true', maxContentChars: WHOLE_MESSAGE };
@@ -115,7 +125,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       while (params !== undefined) {
         const page = await substrate('list-teams-chat-history', params);
         if (!page.ok) return page;
-        read.push(...listAt(page.value, 'messages').flatMap(readMessage));
+        read.push(...listAt(page.value, 'messages').flatMap((entry) => readMessage(entry, ownId)));
         const next = onwardFrom(page.value, 'hasMore', 'nextSyncState', seen);
         params = next === undefined ? undefined : { ...always, syncState: next };
       }
