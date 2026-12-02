@@ -225,6 +225,24 @@ a run adds, changes or removes.
   id of an event stays the same while the event stays in the default calendar. The id of a Planner
   task stays the same when it moves to a different bucket.
 
+### The rows of the agenda
+
+The calendar also compares `Calendar/_agenda.jsonl` (see `README.md`, The agenda) with the agenda of
+the run before. It does this only for the occurrences in the time that the two agendas share.
+
+- `key` is the `event_id` of the occurrence. For an occurrence of a series, this id is not the id of
+  the series.
+- `updated`: the start or the end (`time`), the cancellation (`status`), my response (`response`) or
+  the subject (`content`) of the occurrence changed. `when` is the last change time of the
+  occurrence.
+- `removed`: the occurrence is gone, and its start is still in the range of the agenda.
+- `path` is the `note` of the occurrence, or `null`.
+- No row: an occurrence that comes into the range or goes out of it as time passes, a new
+  occurrence, an occurrence that has an event row in the same run, and each occurrence of the first
+  agenda.
+- decant records these rows before it writes the new agenda. Thus a run that is killed between the
+  two gives the rows again.
+
 ### The first run after the ids
 
 A state file from a version before the rows holds no values to compare. The first run after the
