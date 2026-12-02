@@ -3,7 +3,7 @@ import type { DriveItem } from '../domain/drive-item.ts';
 import { libraryFolderOf, officeDocumentOf } from '../domain/get-target.ts';
 import type { OfficeDocument } from '../domain/get-target.ts';
 import { disambiguateSegment, fitSegment, idHash, safeRelPath, safeSegment } from '../domain/kb-path.ts';
-import { skipReason } from '../domain/report.ts';
+import { readableReason, skipReason } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { ConvertFile, Placement } from './convert-file.ts';
@@ -115,7 +115,7 @@ export const createGetFile =
     const folder = await folderOf(deps, ref.driveId);
     const placed = placementOf(deps, item, `${deps.kbRoot}/${PICKED_FILES}/${folder}`);
     const outcome = await deps.convertFile({ item, driveId: ref.driveId, site: 'Picked', library: folder, maxBytes: input.maxBytes, ...placed });
-    if (outcome.kind === 'failed') return failed('convert', 'failed', outcome.reason);
+    if (outcome.kind === 'failed') return failed('convert', 'failed', readableReason(outcome.reason));
     if (outcome.kind === 'skipped') return failed('convert', outcome.reason, skipReason(outcome.reason, input.maxBytes, item.name));
     return ok({ path: noteOf(outcome.primary, outcome.outputs) });
   };
