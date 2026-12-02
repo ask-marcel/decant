@@ -548,7 +548,7 @@ pdf: ./Roadmap.pptx.pdf
 | url | one markdown file linking where the shortcut goes, when that is a web address |
 | eml | a folder: the message as markdown, and every file it carried taken out of the base64 it travelled in |
 | zip | a folder that holds the archive and one markdown file for each document in it (a zip attached to a message also gets a manifest with the text of each file) |
-| jpg, png, gif, webp, bmp, tiff, heic | the image, plus a markdown note pointing at it |
+| jpg, png, gif, webp, bmp, tiff, heic | the image, plus a markdown note pointing at it. The note says: "decant does not read the text of a picture. Open the file beside this note." |
 | svg | the file, plus a markdown note pointing at it |
 | anything else | left in SharePoint and named in `_sync-report.md` |
 

@@ -7,7 +7,7 @@ import type { MimePart } from '../domain/mime.ts';
 import { readMime } from '../domain/mime.ts';
 import { byteString } from '../domain/mime-text.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
-import { NO_SLIDES_NOTE, NO_TEXT_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import { NO_SLIDES_NOTE, NO_TEXT_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeRelPath, safeSegment } from '../domain/kb-path.ts';
 import type { ArchiveCut, SkipReason } from '../domain/report.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
@@ -254,7 +254,7 @@ const keepPicture = async (context: Context, note: string): Promise<ConvertOutco
   return written.ok ? { kind: 'converted', outputs: [rawPath, ...written.value] } : failure(written.error);
 };
 
-const convertImage = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, NO_TEXT_NOTE);
+const convertImage = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, PICTURE_NOTE);
 
 const convertVector = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, VECTOR_NOTE);
 

@@ -186,14 +186,15 @@ describe('keeping what was attached to a mail', () => {
     expect(files.written.get(`${FOLDER}/Scan.pdf.md`) ?? '').toContain('carries no text layer');
   });
 
-  it('a photo attachment is kept, with a companion that names it and says no text was read', async () => {
+  it('a photo attachment is kept, with a companion that names it and says that decant does not read the text of a picture', async () => {
     const { outcome, files } = await run({ name: 'Tableau.jpg', size: 64 * 1024 });
     const written = files.written.get(`${FOLDER}/Tableau.jpg.md`) ?? '';
 
     expect(outcome.kind).toBe('converted');
     expect(files.binary.has(`${FOLDER}/Tableau.jpg`)).toBe(true);
     expect(written).toContain('image: ./Tableau.jpg');
-    expect(written).toContain('No text could be read');
+    expect(written).toContain('decant does not read the text of a picture');
+    expect(written).not.toContain('No text could be read');
     expect(written).not.toContain('ocr:');
   });
 
