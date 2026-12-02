@@ -41,6 +41,7 @@ import '../src/composition/config.ts';
 import '../src/composition/exit-code.ts';
 import '../src/composition/kept-zone.ts';
 import '../src/composition/options.ts';
+import '../src/composition/pdf-renders.ts';
 import '../src/composition/picker-view.ts';
 
 // --- src/presenter/ ---

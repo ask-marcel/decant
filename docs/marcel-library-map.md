@@ -109,6 +109,13 @@ sign-in). For the codes `not_authenticated` and `secondary_token_unavailable`, `
 `src/infra/drive-reader-marcel.ts` adds "Run `ask-marcel-office-auth login` to sign in." The
 library fills the bin names in its own messages.
 
+## The PDF renders of office-write
+
+`convert-mail-attachment-to-pdf` and `convert-group-post-attachment-to-pdf` are in
+`@ask-marcel/office-write` since 3.0. `src/composition/pdf-renders.ts` adds these two commands to the
+registry, bound to `createWriteClient()`. Their effect is `transient-upload`, and the write gate
+always lets such a command run, so decant needs no write switch.
+
 ## Teams chats
 
 The chats come from the Teams substrate, not from Graph. The three chat commands use the
