@@ -31,7 +31,7 @@ document conversion. The PDF of a deck attached to a mail or a group post comes 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.2 or newer
-- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` (package `@ask-marcel/office-auth`, also in `ask-marcel-office-cli` 3.0). Run `ask-marcel-office-auth login` one time before the first run. When `decant` runs in a terminal and the sign-in lapsed, the sign-in command can open a browser where you sign in again
+- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` (package `@ask-marcel/office-auth`, also in `ask-marcel-office-cli` 3.0). Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, a `decant` run that asks you questions (the picker) can open a browser where you sign in again. `decant update`, `decant get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
 
 ## Install
 
@@ -102,10 +102,9 @@ To refresh everything already synced, without being asked anything:
 decant update
 ```
 
-That form is safe to schedule: with no terminal, it never opens a browser, and a lapsed sign-in
-ends the run with a message that tells you to run `ask-marcel-office-auth login`, instead of waiting
-for input. In a terminal, the sign-in command
-can open a browser for a lapsed sign-in, for `sync`, `update` and `get` the same. Any other source that fails is named as it fails, listed
+That form is safe to schedule: it never opens a browser, also in a terminal. A lapsed sign-in ends
+the run with exit code 1 and a message that tells you to run `ask-marcel-office-auth login`, instead
+of waiting for input. `decant get` and a run with `--yes` do the same. Any other source that fails is named as it fails, listed
 in `kb/_sync-report.md` under the ones to try again, and passed over, so the sources after it are
 still refreshed.
 

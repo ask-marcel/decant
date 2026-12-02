@@ -36,7 +36,7 @@ const LEDGER = 'kb/.sync-aside.json';
 const HELD = { kind: 'write-failed', path: 'kb', message: 'EBUSY' } as const;
 
 const update = async (files: FilesFake, overrides: Partial<DepOverrides>): Promise<ReadonlyArray<string>> => {
-  const config = readConfig({ env: {}, timezone: '', machineTimezone: 'UTC' });
+  const config = readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' });
   await buildDeps(config, {
     files,
     logger: createLoggerFake(),

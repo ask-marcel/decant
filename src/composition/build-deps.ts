@@ -119,14 +119,14 @@ const withChildConversion = (registry: Readonly<Partial<Record<string, MarcelCom
 };
 
 // The token comes from the sign-in of `ask-marcel-office-auth login`, through its token helper.
-// decant gives the library no `interactive`, so the library decides: the helper can open a browser
-// only when standard input is a terminal. With no terminal, as in a scheduled `update`, a lapsed
-// sign-in fails with an auth error the run reports.
-const realApi = (child: ChildConversion, logger: Logger): MarcelApi => {
+// `interactive: false` keeps a lapsed sign-in from opening a browser when no person is at the
+// computer: the helper stops in 90 seconds at most, and the call fails with an auth error the run
+// reports, which is what a scheduled `update` needs.
+const realApi = (child: ChildConversion, logger: Logger, interactive: boolean): MarcelApi => {
   const status = createStderrStatus();
   const read = withChildConversion(commands as Readonly<Partial<Record<string, MarcelCommand>>>, child);
-  const registry = withPdfRenders(read, writeCommands as Readonly<Partial<Record<string, MarcelCommand>>>, createWriteClient());
-  return { graph: createReadClient(), fs: createLocalFileReader(), commands: registry, notify: status, warn: logger.warn, convertBytes: child.bytes };
+  const registry = withPdfRenders(read, writeCommands as Readonly<Partial<Record<string, MarcelCommand>>>, createWriteClient({ interactive }));
+  return { graph: createReadClient({ interactive }), fs: createLocalFileReader(), commands: registry, notify: status, warn: logger.warn, convertBytes: child.bytes };
 };
 
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
@@ -242,7 +242,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
   const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() });
-  const api = realApi(child, logger);
+  const api = realApi(child, logger, config.interactive);
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
