@@ -123,12 +123,15 @@ A row has these fields only when its source writes them. A caller reads a missin
 | Field | Sources | Value |
 |---|---|---|
 | `thread_id` | mailbox, group | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
-| `new_message_ids` | mailbox and group, thread row | The Graph ids of the new messages. |
-| `removed_message_ids` | mailbox and group, thread row | The Graph ids of the messages that are gone. |
+| `new_message_ids` | mailbox and group, thread row; chats | The ids of the new messages. |
+| `removed_message_ids` | mailbox and group, thread row; chats | The ids of the messages that are gone. |
+| `edited_message_ids` | chats | The ids of the messages that a person edited. |
 | `message_id` | mailbox, mail row | The Graph id of the mail in its folder now. |
 | `folder` | mailbox | Thread row: the mail folder of the newest message of the thread. Mail row: the mail folder of the mail now. |
 | `previous_folder` | mailbox | Thread row: the mail folder of the newest message before this run, when it changed, else `null`. Mail row: the mail folder of the mail before the move. |
 | `group_id` | group | The Graph id of the group. |
+| `chat_id` | chats | The id of the Teams chat. |
+| `day` | chats | The day of the note, `YYYY-MM-DD`, in the time zone of the knowledge base. |
 
 ## The mailbox rows
 
@@ -215,6 +218,34 @@ A group inbox gives the thread rows of the mailbox, with the same rules, and the
   post that is gone from a thread gives `removed_message` only when decant writes the thread again.
 - The first run after the upgrade writes no thread again. A thread from before has the ids of its
   posts, so its next row has the correct ids.
+
+## The rows of the chats
+
+The chats give one row for each note of a chat and a day that a run writes or removes.
+
+- `source` is `Chats`. `key` is `<chat_id>/<day>`, for example `19:abc@thread.v2/2026-11-13`.
+- `path` is the note of the day, for example `Chats/<chat>/2026-11-13.md`. The note shows the id of
+  each message under its heading, on the line `message_id`.
+- `added`: a day that is new in `kb/`. `what` is `["new_message"]`. All its messages are in
+  `new_message_ids`.
+- `updated`: `what` holds `new_message`, `content` and `removed_message`, as they apply. `content`
+  is a message that a person edited: its text, its files or its pictures changed, and its id stayed
+  the same. Its id is in `edited_message_ids`. `removed_message` is a message that a person deleted.
+- `removed`: no message of the day is left. The note went to `kb/_archive/<day of the run>/Chats/...`.
+- `who`: `me` when you wrote each new and each edited message, `other` when a different person wrote
+  one or more of them. Else `unknown`: Teams does not tell who deleted a message. decant compares the
+  writer of a message with the id of the signed-in user.
+- `when`: the time of the newest new message. `null` for an edit or a delete: Teams gives no time
+  for them.
+- `archive_path`: decant moves the earlier note of a day to `kb/_archive/` before each write.
+- No row: a day written again with the same messages, for example for a file or a picture that did
+  not arrive before.
+- decant reads a chat again only when its last message changed. Thus an edit or a delete of an older
+  message gives its row when the chat gets a new message, and only for the days that decant reads
+  again: the day of the last note and the days after it.
+- The first run after the upgrade writes no day again. A day that decant wrote before has no marks of
+  its messages. The next write of such a day gives `updated` with `what: ["content"]` and no ids, one
+  time. After that, the rows have the ids.
 
 ## The rows of the calendar, To Do and Planner
 
