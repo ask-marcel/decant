@@ -1,14 +1,19 @@
-# Using `ask-marcel-office-cli` as a library
+# Using `@ask-marcel/office-read` as a library
 
-Verified against v2.3.0 sources. This is what the `MarcelPort` adapter in `src/infra/` must
-handle; the CLI binary is not used anywhere in this repo.
+`@ask-marcel/office-read` 1.0.0 is the library of `ask-marcel-office-cli` 3.0. The tarball in
+`vendor/` is the build of 2 December 2026. The call shape below is for 1.0.0. The notes under it
+were verified against the v2.3.0 sources, and the Graph calls of 1.0.0 are the same. This is what
+the `MarcelPort` adapter in `src/infra/` must handle; the CLI binary is not used anywhere in this
+repo.
 
 ## Call shape
 
 ```ts
-import { buildDeps, commands } from 'ask-marcel-office-cli';
+import { commands, createReadClient } from '@ask-marcel/office-read';
 
-const { graph, fs } = buildDeps({ interactive: false });
+// The token comes from the `ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of
+// `@ask-marcel/office-auth` (`ask-marcel-office-auth login`).
+const graph = createReadClient();
 const command = commands['get-drive-delta'];
 const result = await command.execute(graph, { driveId, itemId, top: '1000' });
 ```
@@ -91,10 +96,16 @@ the dependency, so the adapter adds no deadline of its own; it only adds the ret
 
 ## Authentication
 
-`buildDeps()` performs no IO and never opens a browser by itself; the auth ladder runs on the first
-Graph call. `interactive` defaults to `process.stdin.isTTY`. Pass `{ interactive: false }` for the
-`update` subcommand so a lapsed token fails fast with `auth_failed` instead of blocking a headless
-run on a browser sign-in. Never call `makeLoginAuth()`, which re-enables the browser path.
+`createReadClient()` does no IO. On the first Graph call, it gets the token from the
+`ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of `@ask-marcel/office-auth`. The
+library finds the helper through `ASKMARCEL_TOKEN_COMMAND`, then `~/.ask-marcel/token-helper.json`,
+then `ask-marcel-office-auth` on `PATH`. Thus `decant` needs no dependency on the auth package.
+
+`createReadClient({ interactive })` can say if a person is at the terminal. decant does not give
+this option, so the library uses `process.stdin.isTTY`. An interactive helper can open a browser to
+sign in. With `interactive: false`, the helper opens no browser and stops after 90 seconds at most,
+and a lapsed sign-in fails with `auth_failed` and a `code` (`not_authenticated` when there is no
+sign-in).
 
 ## Command reference (the surface this repo uses)
 
@@ -126,7 +137,8 @@ Params are listed with their canonical keys; `?` marks optional.
 | `extract-sharepoint-links-in-mail` | `messageId` | `{ messageId, subject?, links: [{ url, driveId, itemId, name, webUrl } \| { url, error }], truncated, skippedCount }`, capped at 25 URLs |
 
 `convert-local-file-to-markdown` is the one command called as
-`command.executeLocal(fs, params)`; its `execute` is a deliberate 400 stub.
+`command.executeLocal(reader, params)`; its `execute` is a deliberate 400 stub. The reader is
+`createLocalFileReader()` of the library: it can only read the bytes of a file.
 
 `size` on every converted result is a UTF-8 byte count, not a character count.
 
