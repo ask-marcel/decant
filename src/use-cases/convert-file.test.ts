@@ -534,13 +534,14 @@ describe('converting one document out of a library', () => {
     expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
   });
 
-  it('a photo is kept as it is, with a companion that names it and says no text was read', async () => {
+  it('a photo is kept as it is, with a companion that names it and says that decant does not read the text of a picture', async () => {
     const { outcome, files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' });
     const written = files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md') ?? '';
 
     expect(outcome.kind).toBe('converted');
     expect(written).toContain('image: ./Tableau.jpg');
-    expect(written).toContain('No text could be read');
+    expect(written).toContain('decant does not read the text of a picture');
+    expect(written).not.toContain('No text could be read');
     expect(written).not.toContain('ocr:');
   });
 

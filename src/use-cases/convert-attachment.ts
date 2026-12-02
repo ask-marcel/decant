@@ -10,7 +10,7 @@ import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
-import { NO_TEXT_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import { NO_TEXT_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeSegment } from '../domain/kb-path.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import type { Result } from '../domain/result.ts';
@@ -183,7 +183,7 @@ const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
 
 // A picture is kept as it came, with a note in place of text.
 const asImage = async (context: Context): Promise<AttachmentOutcome> =>
-  rawAndMarkdown(context, async () => ok({ text: NO_TEXT_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` } }));
+  rawAndMarkdown(context, async () => ok({ text: PICTURE_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` } }));
 
 // A workbook is read for its cell text and kept as it came, because the reading is all the markdown
 // can hold: a formula, a second sheet and a chart are in the file and nowhere else. The text is
