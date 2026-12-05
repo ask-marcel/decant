@@ -13,6 +13,9 @@ import {
 } from '../domain/notebook-state.ts';
 import type { ListedPage, NotebookState, PageRecord, PlannedPage } from '../domain/notebook-state.ts';
 import type { Notebook, NotebookSection } from '../domain/onenote.ts';
+import type { Change } from '../domain/change-row.ts';
+import { removedChange, writtenChange } from '../domain/item-change.ts';
+import type { ItemOf } from '../domain/item-change.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -27,8 +30,11 @@ import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
-import { putAside } from './put-aside.ts';
-import type { WriteDown } from './put-aside.ts';
+import { letGo, setAside } from './put-aside.ts';
+import type { SetAside, WriteDown } from './put-aside.ts';
+import type { RecordChanges } from './ports/record-changes.ts';
+import { recordRows } from './record-rows.ts';
+import { stampIds } from './stamp-ids.ts';
 
 export const NOTEBOOK_STATE_FILE = '.sync-state.json';
 
@@ -48,7 +54,14 @@ export type SyncNotebookDeps = {
 };
 
 // Only pages last changed on or after `since` are written; absent, every page is.
-export type SyncNotebookInput = { readonly notebook: Notebook; readonly dryRun: boolean; readonly concurrency: number; readonly since?: string };
+// `recordChanges` takes the rows of the pages, before each save of the state; absent, no row is kept.
+export type SyncNotebookInput = {
+  readonly notebook: Notebook;
+  readonly dryRun: boolean;
+  readonly concurrency: number;
+  readonly since?: string;
+  readonly recordChanges?: RecordChanges;
+};
 
 export type SyncNotebook = (input: SyncNotebookInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -123,11 +136,26 @@ const listPages = async (deps: SyncNotebookDeps, notebook: Notebook, sections: R
   return { pages, unreadSections, listed, unread };
 };
 
-type Done = { readonly apply: (state: NotebookState) => NotebookState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> };
-
-const moveAside = async (deps: SyncNotebookDeps, roots: Roots, output: string, what: string): Promise<void> => {
-  for (const missed of await putAside(deps, [output])) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+type Done = {
+  readonly apply: (state: NotebookState) => NotebookState;
+  readonly counted: Partial<RunSummary>;
+  readonly notes: Partial<RunNotes>;
+  readonly rows?: ReadonlyArray<Change>;
 };
+
+// A note this run lets go goes under the archive; the place it went is what its row names.
+const moveAside = async (deps: SyncNotebookDeps, output: string, what: string): Promise<SetAside> => {
+  const aside = await setAside(deps, [output]);
+  await letGo(deps, aside);
+  for (const missed of aside.failed) deps.logger.warn(`${what}.failed`, { path: missed.path, cause: missed.error.kind });
+  return aside;
+};
+
+const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
+
+const itemOf = (deps: SyncNotebookDeps, input: SyncNotebookInput, id: string): ItemOf => ({ sourceKind: 'notebook', source: input.notebook.name, key: id, kbRoot: deps.kbRoot });
+
+const rowsOf = (row: Change | undefined): ReadonlyArray<Change> => (row === undefined ? [] : [row]);
 
 const reportName = (entry: ListedPage): string => `${placeOf(entry.section)}/${entry.page.title}`;
 
@@ -135,7 +163,10 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
   const { entry, file } = planned;
   const markdown = await deps.reader.pageMarkdown(input.notebook, entry.page.id);
   const written = markdown.ok
-    ? await deps.files.writeText(file, renderNotebookPage({ entry, notebook: input.notebook.name, markdown: markdown.value, syncedAt: deps.clock.nowIso() }))
+    ? await deps.files.writeText(
+        file,
+        renderNotebookPage({ entry, notebook: input.notebook.name, notebookId: input.notebook.id, markdown: markdown.value, syncedAt: deps.clock.nowIso() })
+      )
     : markdown;
   const id = entry.page.id;
   if (!written.ok) {
@@ -146,14 +177,26 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
   }
   const before = state.pages[id];
-  if (before !== undefined && before.file !== file) await moveAside(deps, roots, before.file, 'supersede');
+  const aside = before !== undefined && before.file !== file ? await moveAside(deps, before.file, 'supersede') : NOTHING_ASIDE;
   const record: PageRecord = { file, lastModified: entry.page.lastModified, title: entry.page.title, section: entry.section.id };
-  return { apply: (carried) => ({ ...withPage(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {} };
+  const row = writtenChange({
+    item: itemOf(deps, input, id),
+    before: before === undefined ? undefined : { file: before.file, version: before.lastModified },
+    after: { file, version: entry.page.lastModified },
+    when: entry.page.lastModified,
+    archived: aside.moved[0]?.to,
+  });
+  return { apply: (carried) => ({ ...withPage(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {}, rows: rowsOf(row) };
 };
 
-const archiveGone = async (deps: SyncNotebookDeps, roots: Roots, gone: { readonly id: string; readonly record: PageRecord }): Promise<Done> => {
-  await moveAside(deps, roots, gone.record.file, 'archive');
-  return { apply: (carried) => withoutPage(carried, gone.id), counted: { archived: 1 }, notes: { archived: [{ path: gone.record.title, reason: 'no longer in the notebook' }] } };
+const archiveGone = async (deps: SyncNotebookDeps, input: SyncNotebookInput, gone: { readonly id: string; readonly record: PageRecord }): Promise<Done> => {
+  const aside = await moveAside(deps, gone.record.file, 'archive');
+  return {
+    apply: (carried) => withoutPage(carried, gone.id),
+    counted: { archived: 1 },
+    notes: { archived: [{ path: gone.record.title, reason: 'no longer in the notebook' }] },
+    rows: [removedChange(itemOf(deps, input, gone.id), gone.record.file, aside.moved[0]?.to)],
+  };
 };
 
 const counted = (summary: RunSummary, results: ReadonlyArray<Done>): RunSummary =>
@@ -173,17 +216,44 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: NotebookState };
+// `rows` wait for the next state save, which hands them over first: a row is on disk before the state
+// that stops the next run from giving it again.
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: NotebookState; readonly rows: ReadonlyArray<Change> };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-const save = async (deps: SyncNotebookDeps, roots: Roots, state: NotebookState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${roots.root}/${NOTEBOOK_STATE_FILE}`, serializeNotebookState({ ...state, lastRun: deps.clock.nowIso() }));
-  return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
+// The notes written before decant kept the ids of their page get them one time, from the record of
+// each page, with no read of the page: a note written in this run has them already and stays as it
+// is. A note that will not take its ids is named as failed, and the next run tries again.
+const stampNotes = async (deps: SyncNotebookDeps, input: SyncNotebookInput, done: Progressing): Promise<Progressing> => {
+  if (done.state.idsStamped === true) return done;
+  const failures = await stampIds(
+    deps.files,
+    Object.entries(done.state.pages).map(([id, record]) => ({
+      label: record.title,
+      path: record.file,
+      fields: [
+        ['page_id', id],
+        ['section_id', record.section],
+        ['notebook_id', input.notebook.id],
+      ],
+    }))
+  );
+  if (failures.length > 0)
+    return { ...done, summary: { ...done.summary, failed: done.summary.failed + failures.length }, notes: { ...done.notes, failed: [...done.notes.failed, ...failures] } };
+  return { ...done, state: { ...done.state, idsStamped: true } };
+};
+
+const save = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
+  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  if (!recorded.ok) return recorded;
+  const written = await deps.files.writeText(`${roots.root}/${NOTEBOOK_STATE_FILE}`, serializeNotebookState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
 const writePages = async (
@@ -198,9 +268,9 @@ const writePages = async (
     const window = planned.slice(at, at + input.concurrency);
     const results = await Promise.all(window.map((entry) => writeOne(deps, input, roots, progressing.state, entry)));
     for (const entry of window) deps.progress.step(entry.entry.page.title.length > 0 ? entry.entry.page.title : '(untitled page)');
-    progressing = fold(progressing, results);
-    const saved = await save(deps, roots, progressing.state);
+    const saved = await save(deps, input, roots, fold(progressing, results));
     if (!saved.ok) return saved;
+    progressing = saved.value;
   }
   return ok(progressing);
 };
@@ -220,17 +290,17 @@ export const createSyncNotebook =
     // A section whose pages cannot be listed is asked for on every run: named as a failure for three
     // runs, then given up on.
     const tried = triedReads(state.retry, listing.listed, listing.unread);
-    const opening: Progressing = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry } };
+    const opening: Progressing = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
     const written = await writePages(deps, input, roots, opening, planned);
     deps.progress.done();
     if (!written.ok) return written;
-    const folded = fold(written.value, await Promise.all(work.archive.map((entry) => archiveGone(deps, roots, entry))));
+    const folded = fold(written.value, await Promise.all(work.archive.map((entry) => archiveGone(deps, input, entry))));
     // A page or a section the notebook no longer holds leaves the ledger too: given up on, it would be
     // named in every report. A page in a section that could not be listed is tried again once its
     // section lists, which costs a try and loses nothing.
     const held = new Set([...listing.pages.map((entry) => entry.page.id), ...sections.value.map(sectionKey)]);
-    const done = { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, held) } };
-    const saved = await save(deps, roots, done.state);
+    const done = await stampNotes(deps, input, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, held) } });
+    const saved = await save(deps, input, roots, done);
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, input.notebook.name, done.summary, notes);

@@ -25,7 +25,8 @@ export type ChangeWhat =
   | 'content'
   | 'time'
   | 'response'
-  | 'bucket';
+  | 'bucket'
+  | 'role';
 
 // The fields every source fills, then the fields of one kind of source. A source-specific field
 // left undefined is not written; one set to null is written as null.

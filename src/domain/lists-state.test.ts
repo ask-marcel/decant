@@ -95,6 +95,7 @@ describe('writing a list as a document', () => {
         'source: https://tenant.sharepoint.com/sites/x/Lists/Projects',
         'site: Espace Contoso',
         'list: Projects',
+        'list_id: a',
         'description: Every project we run',
         'rows: 2',
         'last_modified: "2026-09-11T10:00:00Z"',

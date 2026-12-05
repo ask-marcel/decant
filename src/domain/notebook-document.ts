@@ -2,7 +2,14 @@ import { renderFrontMatter, withFrontMatter } from './front-matter.ts';
 import type { FrontMatterField } from './front-matter.ts';
 import type { ListedPage } from './notebook-state.ts';
 
-export type RenderNotebookPageInput = { readonly entry: ListedPage; readonly notebook: string; readonly markdown: string; readonly syncedAt: string };
+// `notebookId` is the Graph id of the notebook. Absent, the note does not name it.
+export type RenderNotebookPageInput = {
+  readonly entry: ListedPage;
+  readonly notebook: string;
+  readonly notebookId?: string;
+  readonly markdown: string;
+  readonly syncedAt: string;
+};
 
 const stated = (value: string): string | undefined => (value.length > 0 ? value : undefined);
 
@@ -12,6 +19,9 @@ const fieldsOf = (input: RenderNotebookPageInput): ReadonlyArray<FrontMatterFiel
   ['section', input.entry.section.name],
   ['group', stated(input.entry.section.group)],
   ['title', input.entry.page.title],
+  ['page_id', input.entry.page.id],
+  ['section_id', input.entry.section.id],
+  ['notebook_id', input.notebookId],
   ['created', stated(input.entry.page.created)],
   ['last_modified', stated(input.entry.page.lastModified)],
   ['synced_at', input.syncedAt],

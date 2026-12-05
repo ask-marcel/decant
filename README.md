@@ -168,9 +168,9 @@ if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
 A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
 number. The mailbox, the group inboxes, the Teams channels, the Teams chats, the calendar, the To Do
-lists, the Planner plans and the files of the libraries (SharePoint sites, OneDrive, Loop
-workspaces) give rows. The fields, their values and the rule of the stamp are in
-[docs/change-file.md](docs/change-file.md).
+lists, the Planner plans, the files of the libraries (SharePoint sites, OneDrive, Loop workspaces),
+the pages of the OneNote notebooks, the SharePoint lists and the people directory give rows. The
+fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
 
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
@@ -1192,6 +1192,7 @@ One page per colleague, and one org chart:
 ---
 source: Microsoft 365 directory
 name: Jane Doe
+user_id: 7c1e...
 title: Head of Operations
 department: Operations
 manager: Dana Farrow
@@ -1213,6 +1214,9 @@ Head of Operations, Operations. Reports to [Dana Farrow](<Dana Farrow.md>).
 
 - [Ann Lee](<Ann Lee.md>)
 ```
+
+`user_id` is the Graph id of the person. The first run of the directory after an upgrade adds it to
+the pages on disk and writes no page again for this.
 
 There is no directory listing in the library (`/users` is not exposed), so the people are found
 through the Teams you belong to: the roster of every one of them, joined by user id, is the
@@ -1253,6 +1257,9 @@ notebook: Northwind Leadership Notebook
 section: Meetings
 group: "2026"
 title: Kick-off
+page_id: 1-39f...
+section_id: 1-4b7...
+notebook_id: 1-a12...
 created: "2026-08-01T09:00:00Z"
 last_modified: "2026-09-01T10:00:00Z"
 synced_at: "2026-09-12T14:00:00Z"
@@ -1262,6 +1269,11 @@ synced_at: "2026-09-12T14:00:00Z"
 
 Agenda ...
 ```
+
+`page_id`, `section_id` and `notebook_id` are the Graph ids of the page, of its section and of its
+notebook. The id of the page stays the same when the page gets a new title or moves to a different
+section. The first run of a notebook after an upgrade adds the ids to the notes on disk with no
+read of the pages.
 
 The notebooks offered are your own and those of every site the picker knows, one call per site
 made side by side; a site that refuses OneNote reads (a tenant past OneNote's item limit answers
@@ -1295,6 +1307,8 @@ not one row at a time:
 source: https://tenant.sharepoint.com/sites/contoso/Lists/Projects
 site: Espace Contoso
 list: Projects
+list_id: 4f1c...
+site_id: tenant.sharepoint.com,8a2...
 description: Every project we run
 rows: 2
 last_modified: "2026-09-11T10:00:00Z"
@@ -1310,6 +1324,10 @@ Every project we run
 | Falcon | Open | Jane Doe | #12 |
 | Eagle | Done |  |  |
 ```
+
+`list_id` and `site_id` are the Graph ids of the list and of its site. The id of the list stays the
+same when the list gets a new name. The first run of the lists of a site after an upgrade adds the
+ids to the tables on disk and writes no table again for this.
 
 Every site in the picker is offered for its lists, under its own heading and apart from the same
 site's libraries, which are the drive sync's business: a document library is a list in Graph's

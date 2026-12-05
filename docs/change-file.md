@@ -115,6 +115,7 @@ Each row has all these fields. A field with no value is `null`.
 | `time` | The start or the end of an event changed. |
 | `response` | My response to an event changed. |
 | `bucket` | A Planner task is in a different bucket. |
+| `role` | The title, the department or the manager of a person changed. |
 
 A source uses only the values that apply to it. A new value goes in this table first.
 
@@ -387,6 +388,88 @@ downloads no file and converts no file. This run gives no row for these notes.
   tries again.
 - When all notes of a library have the ids, the state of the library holds `idsStamped: true`, and
   decant does not do this again.
+
+## The rows of the pages of a notebook
+
+A OneNote notebook gives one row for each page that a run writes, moves or removes.
+
+- `source_kind` is `notebook`. `source` is the name of the notebook.
+- `key` is the Graph id of the page. The id stays the same when the page gets a new title or when
+  its section gets a new name.
+- `path` is the note of the page.
+- `added`: the page is new in `kb/`. `what` is empty.
+- `updated`: the page changed (its `lastModifiedDateTime`), with `what: ["content"]`. A new title
+  changes the page, so it gives `updated` with `previous_path`.
+- `moved`: the page is the same, and its note is at a different path. This occurs when its section
+  or its section group gets a new name. `what` is empty.
+- `removed`: the page is gone from the notebook. `when` is `null`.
+- `when`: `lastModifiedDateTime` of the page. `who` is always `unknown`: OneNote does not tell who
+  changed a page.
+- `archive_path`: where the earlier note went under `kb/_archive/`, when the note moved or the page
+  is gone. A page that changes at the same path replaces its note, so this row has no
+  `archive_path`.
+- No row: a page that decant could not read or write, and a page in a section that decant could
+  not list.
+
+### The first run of a notebook after the ids
+
+The note of a page has `page_id`, `section_id` and `notebook_id` in its front matter. The first run
+of each notebook after the upgrade adds the three ids to each note on disk that does not have them.
+It takes the ids from the state of the notebook, so it reads no page. This run gives no row for
+these notes. The rules are the same as for a library: decant does not change a note that has
+`page_id` or a note whose front matter it cannot read, the report names a note that decant could
+not write, and the state of the notebook then holds `idsStamped: true`.
+
+## The rows of the SharePoint lists
+
+The lists of a site give one row for each list that a run writes, moves or removes. decant writes a
+list as one table, so a row tells that the table changed. It does not tell which rows of the list
+changed.
+
+- `source_kind` is `lists`. `source` is the name of the site, followed by ` (lists)`.
+- `key` is the Graph id of the list. The id stays the same when the list gets a new name.
+- `path` is the table of the list.
+- `added`: the list is new in `kb/`. `what` is empty.
+- `updated`: the rows or the columns of the list changed, with `what: ["content"]`. decant compares
+  a fingerprint of the shown columns and of the rows.
+- `moved`: the rows are the same, and the list has a new name, so its table is at a different
+  path. `what` is empty.
+- `removed`: the list is gone from the site. `when` is `null`.
+- `when`: the latest `lastModifiedDateTime` of the rows of the list, which is the `last_modified`
+  of the table. A list with no rows gives `null`. A removed row does not change this time.
+- `who` is always `unknown`.
+- `archive_path`: where the earlier table went under `kb/_archive/`, when the table moved or the
+  list is gone. A table that changes at the same path replaces the earlier table.
+- No row: a list that decant could not read or write.
+
+The first run of the lists of a site after the ids adds `list_id` and `site_id` to each table on
+disk, with the same rules as for a notebook. The state of the lists then holds `idsStamped: true`.
+
+## The rows of the people directory
+
+The people directory gives one row for each page of a person that a run writes, moves or removes.
+The org chart (`_org-chart.md`) gives no row.
+
+- `source_kind` is `people`. `source` is `People`.
+- `key` is the Graph id of the user.
+- `path` is the page of the person.
+- `added`: the person is new in `kb/`. `what` is empty.
+- `updated`, with `what`:
+  - `role`: the title, the department or the manager changed.
+  - `content`: a different value that the page shows changed: the name, the address, a phone
+    number, the office, the Teams or the reports.
+  A new name moves the page, so this row also has `previous_path`.
+- `removed`: the person is in no Team that decant reads. `when` is `null`.
+- `when` is always `null`: the directory does not give the time of a change. `who` is always
+  `unknown`.
+- `archive_path`: where the earlier page went under `kb/_archive/`, when the page moved or the
+  person is gone.
+- No row: a page that decant writes again only for a new link to a different page, and a person
+  whose profile decant could not read.
+
+A page from a run before the rows has no record of its role. Its first change gives `content`,
+not `role`. The first run after the ids adds `user_id` to each page on disk, with the same rules as
+for a notebook. The state of the directory then holds `idsStamped: true`.
 
 ## The pruned rows
 

@@ -118,6 +118,7 @@ describe('writing one notebook page as a document', () => {
     const written = renderNotebookPage({
       entry: listed('a', 'Kick-off', '2026-09-01T10:00:00Z', 'Meetings', '2026'),
       notebook: 'Northwind Leadership Notebook',
+      notebookId: '1-nb',
       markdown: 'Agenda\n- one\n',
       syncedAt: '2026-09-12T14:00:00Z',
     });
@@ -130,6 +131,9 @@ describe('writing one notebook page as a document', () => {
         'section: Meetings',
         'group: "2026"',
         'title: Kick-off',
+        'page_id: a',
+        'section_id: sec-Meetings',
+        'notebook_id: "1-nb"',
         'created: "2026-08-01T09:00:00Z"',
         'last_modified: "2026-09-01T10:00:00Z"',
         'synced_at: "2026-09-12T14:00:00Z"',

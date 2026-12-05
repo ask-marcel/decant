@@ -170,6 +170,7 @@ const run = async (
     savedChannels: async () => seeds.savedChannels ?? [{ id: 'ch-general', name: 'General' }],
     syncPeople: async (input) => {
       peopleRuns.push({ concurrency: input.concurrency, dryRun: input.dryRun });
+      rowsHandedTo.push({ source: 'People', recordChanges: input.recordChanges });
       if (fails('people')) return busy('people');
       return ok({ ...SOURCE_RUN, id: 'people', source: 'People' });
     },
@@ -188,6 +189,7 @@ const run = async (
     syncNotebook: async (input) => {
       notebookRuns.push(input.notebook.name);
       reached.push({ kind: 'notebook', since: input.since });
+      rowsHandedTo.push({ source: input.notebook.name, recordChanges: input.recordChanges });
       if (fails('notebook')) return busy('notebook');
       return ok({ ...SOURCE_RUN, id: input.notebook.id, source: input.notebook.name });
     },
@@ -195,6 +197,7 @@ const run = async (
     savedNotebook: async () => seeds.savedNotebook,
     syncLists: async (input) => {
       listsRuns.push(input.site.name);
+      rowsHandedTo.push({ source: `${input.site.name} (lists)`, recordChanges: input.recordChanges });
       if (seeds.failLists === true) return err({ step: 'listLists', cause: 'permanent', message: 'Forbidden' });
       const cause = seeds.failListsOf?.[input.site.id];
       if (cause !== undefined) return err({ step: 'listLists', cause, message: 'Forbidden' });
@@ -2055,5 +2058,30 @@ describe('the rows a run records as it goes', () => {
     const { calls } = await run(['1', '1'], { recordChanges });
 
     expect(calls[0]?.recordChanges).toBe(recordChanges);
+  });
+
+  it('a notebook gets the place to record the rows of its pages that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+    const notebooks = [{ id: '1-nb', name: 'Northwind Leadership Notebook', webUrl: '', site: undefined }];
+
+    const { rowsHandedTo } = await run([], { notebookId: '1-nb', recordChanges }, { notebooks });
+
+    expect(rowsHandedTo).toEqual([{ source: 'Northwind Leadership Notebook', recordChanges }]);
+  });
+
+  it('the lists of a site get the place to record their rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+
+    const { rowsHandedTo } = await run([], { listsSite: 'Direction', recordChanges });
+
+    expect(rowsHandedTo).toEqual([{ source: 'Direction (lists)', recordChanges }]);
+  });
+
+  it('the people directory gets the place to record its rows that the run was given', async () => {
+    const recordChanges = async (): Promise<Result<void, StepError>> => ok(undefined);
+
+    const { rowsHandedTo } = await run([], { people: true, recordChanges });
+
+    expect(rowsHandedTo).toEqual([{ source: 'People', recordChanges }]);
   });
 });

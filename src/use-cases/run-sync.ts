@@ -227,7 +227,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
 
 const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('people.started', {});
-  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun });
+  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(PEOPLE_NAME, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -419,14 +419,14 @@ const notebookFromOptions = async (deps: RunSyncDeps, input: RunSyncInput, sites
 
 const syncTheNotebook = async (deps: RunSyncDeps, input: RunSyncInput, notebook: Notebook): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('notebook.started', { notebook: notebook.id });
-  const summary = await deps.syncNotebook({ notebook, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since) });
+  const summary = await deps.syncNotebook({ notebook, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(notebook.name, summary.value.summary, input.dryRun));
   return summary;
 };
 
 const syncTheLists = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('lists.started', { site: site.id });
-  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun });
+  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(summary.value.source, summary.value.summary, input.dryRun));
   return summary;
 };
