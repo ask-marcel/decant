@@ -52,7 +52,7 @@ mutate_arg=$(echo "$files" | paste -sd, -)
 rm -f reports/stryker-incremental.json
 # The report the per-file check reads is written by this run alone, so a run that fails to write one
 # fails the check rather than passing it on an earlier run's numbers.
-rm -f reports/mutation/mutation.json
+rm -f reports/mutation/file-scores.json
 
 bunx stryker run --mutate "$mutate_arg"
 
