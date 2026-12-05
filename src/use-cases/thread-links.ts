@@ -6,7 +6,7 @@ import { namesHeldIn, underName } from '../domain/mail-state.ts';
 import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ArchiveCut, ReportEntry } from '../domain/report.ts';
-import { cutArchiveEntry, skipReason } from '../domain/report.ts';
+import { NO_ACCESS_REASON, cutArchiveEntry, skipReason } from '../domain/report.ts';
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
@@ -14,7 +14,7 @@ import { freeName } from '../domain/thread-card.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { versionOf } from '../domain/drive-item.ts';
-import type { DriveReader } from './ports/drive-reader.ts';
+import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import { ATTACHMENTS_FOLDER } from './thread-files.ts';
 import type { Files } from './ports/files.ts';
 import type { LinkedFile, MailReader } from './ports/mail-reader.ts';
@@ -332,6 +332,18 @@ const carriedNote = (file: AttachedCopy): string => {
   return `It is the same file as one a message of this thread carried, so it is not kept twice: [${file.name}](${card}).`;
 };
 
+// The person has no access to the file at the source: Graph answers 403 (`accessDenied`). Another run
+// gets the same answer, so it is not a failure to try again.
+export const refusedAccess = (error: DriveReaderError): boolean => error.kind === 'permanent' && error.status === 403;
+
+// A document whose metadata the drive did not give: left in place when the person has no access to
+// it, and failed, to be tried again, for every other cause.
+const unreadItem = (deps: LinkDeps, link: LinkedFile, error: DriveReaderError): Pulled => {
+  if (refusedAccess(error)) return { skipped: { path: link.name, reason: NO_ACCESS_REASON } };
+  deps.logger.warn('linked.failed', { itemId: link.itemId, name: link.name, cause: error.kind });
+  return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
+};
+
 // What the library left in an archive it read in part, named for the report by the file's name.
 const leftOutOf = (name: string, leftOut: ArchiveCut | undefined): Pick<Pulled, 'leftOut'> => (leftOut === undefined ? {} : { leftOut: cutArchiveEntry(name, leftOut) });
 
@@ -343,10 +355,7 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   const { here, maxBytes } = place;
   const { driveId, itemId, name } = link;
   const found = await deps.drive.item({ driveId, itemId });
-  if (!found.ok) {
-    deps.logger.warn('linked.failed', { itemId, name, cause: found.error.kind });
-    return { failed: { path: name, reason: `${found.error.kind}: ${found.error.message}` } };
-  }
+  if (!found.ok) return unreadItem(deps, link, found.error);
   const { lastModified, modifiedBy } = found.value;
   // What somebody shares is as often a folder as a file, and a folder is not a document that failed:
   // there is nothing to pull and nothing went wrong. It was reaching the converter, which refused it

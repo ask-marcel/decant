@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { ThreadRecord } from '../domain/mail-state.ts';
+import { NO_ACCESS_REASON } from '../domain/report.ts';
 import { CONV, LINK_BODIES, THREAD_FILE, THREAD_FOLDER, THREAD_ID, THREAD_RELATIVE, message, run } from '../test-helpers/thread-harness.ts';
 
 describe('following the SharePoint files a conversation points at', () => {
@@ -117,6 +118,32 @@ describe('following the SharePoint files a conversation points at', () => {
     // The log says WHICH document and why. An event with an empty payload names a failure nobody
     // can act on, which is the shape these lines quietly rot into.
     expect(logger.calls).toContainEqual({ level: 'warn', event: 'linked.failed', meta: { itemId: '01ABC', name: 'Rapport.docx', cause: 'permanent' } });
+  });
+
+  // What Graph answers for a file the signed-in person has no access to.
+  const NO_ACCESS = { kind: 'permanent' as const, status: 403, message: 'accessDenied: Access denied' };
+
+  it('a linked document you have no access to is named as no access, not as failed, and its card says so', async () => {
+    const { outcome, files } = await run({
+      reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
+      drive: { failItemReads: { '01ABC': NO_ACCESS } },
+    });
+
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toStrictEqual([]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON }]);
+    expect(files.written.get(REPORT_MD)).toContain(NO_ACCESS_REASON);
+  });
+
+  it('a linked document of a group inbox thread you have no access to is named as no access, not as failed, and its card says so', async () => {
+    const { outcome, files } = await run({
+      reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
+      drive: { failItemReads: { '01ABC': NO_ACCESS } },
+      sourceName: 'Northwind Leadership Team',
+    });
+
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toStrictEqual([]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON }]);
+    expect(files.written.get(REPORT_MD)).toContain(NO_ACCESS_REASON);
   });
 
   it('a linked file of a kind this tool does not read is named in the report', async () => {
@@ -420,7 +447,7 @@ describe('following the SharePoint files a conversation points at', () => {
   it('a linked document that cannot be read is reported and the conversation still lands', async () => {
     const { outcome, files, logger } = await run({
       reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
-      drive: { failWith: { kind: 'permanent', status: 403, message: 'no access' } },
+      drive: { failWith: { kind: 'permanent', status: 404, message: 'itemNotFound' } },
     });
 
     expect(outcome?.kind).toBe('rendered');

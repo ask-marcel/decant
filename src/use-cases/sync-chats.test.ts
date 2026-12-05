@@ -4,6 +4,7 @@ import { pictureMarker } from '../domain/chat-message.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
+import { NO_ACCESS_REASON } from '../domain/report.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import type { ChatReaderFake, ChatReaderSeed } from '../test-helpers/chat-reader-fake.ts';
@@ -481,6 +482,8 @@ const BUDGET_ITEM: DriveItem = {
   modifiedBy: 'Jane Doe',
 };
 const LINKED = `${ROOT}/Budget review/2026-11-13/_linked`;
+// What Graph answers for a file the signed-in person has no access to.
+const NO_ACCESS = { kind: 'permanent' as const, status: 403, message: 'accessDenied: Access denied' };
 
 const withFile = (over: Partial<ChatReaderSeed> = {}): ChatReaderSeed => ({
   chats: [BUDGET, JANE],
@@ -565,17 +568,27 @@ describe('the files shared in a chat', () => {
     expect(stateOf(first.files).chats[BUDGET_ID]?.days['2026-11-13']?.held).toStrictEqual([]);
   });
 
-  it('a file you cannot open is named in the report and in the note, the note is written, and the other chats land', async () => {
-    const forbidden = { kind: 'permanent' as const, status: 403, message: '403 Forbidden' };
+  it('a file the drive does not let you open is named as no access in the report and in the note, the note is written, and the other chats land', async () => {
+    const { summary, notes, files } = await run({ reader: withFile(), drive: { failItemReads: { i1: NO_ACCESS } } });
 
-    const { summary, notes, files } = await run({ reader: withFile(), drive: { failItemReads: { i1: forbidden } } });
-
-    expect(summary).toEqual({ ...NOTHING.summary, converted: 2, failed: 1 });
-    expect(notes.failed).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: 'permanent: 403 Forbidden' }]);
-    expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md): permanent: 403 Forbidden\n');
+    expect(summary).toEqual({ ...NOTHING.summary, converted: 2, skipped: 1 });
+    expect(notes.failed).toStrictEqual([]);
+    expect(notes.skipped).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON }]);
+    expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain(`- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md): ${NO_ACCESS_REASON}\n`);
     expect(files.written.has(`${ROOT}/Jane Doe/2026-11-12.md`)).toBe(true);
-    expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).toBe('');
-    expect(stateOf(files).retry?.[BUDGET_ID]?.attempts).toBe(1);
+    expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).not.toBe('');
+    expect(stateOf(files).retry).toBeUndefined();
+  });
+
+  it('a file the source does not let you open is named as no access in the report and in the note, and the chat is not tried again', async () => {
+    const { summary, notes, files } = await run({ reader: withFile({ failLinks: { [XLSX_URL]: NO_ACCESS } }) });
+
+    expect(summary).toEqual({ ...NOTHING.summary, converted: 2, skipped: 1 });
+    expect(notes.failed).toStrictEqual([]);
+    expect(notes.skipped).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON }]);
+    expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain(`- Budget.xlsx: ${NO_ACCESS_REASON}\n`);
+    expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).not.toBe('');
+    expect(stateOf(files).retry).toBeUndefined();
   });
 
   it('a file the source cannot place is named by its bare name with the reason, and the run after tries the chat again', async () => {

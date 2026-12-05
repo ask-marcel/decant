@@ -40,6 +40,10 @@ export const unsupportedReason = (name: string): string => {
 
 export const PROTECTED_REASON = 'locked with a password, so nothing could be read from it';
 
+// Graph answers 403 for a file the signed-in person cannot open, the browser too: no run of decant
+// changes that, only its owner can. So it is left in place with this reason, and not tried again.
+export const NO_ACCESS_REASON = 'no access: you cannot open it at the source, ask its owner to share it with you';
+
 // The library reads the first members of a larger archive and leaves the rest in it; no run reads
 // more, so the archive is said once, with what it left, rather than tried again.
 export const cutArchiveReason = (read: number, total: number): string =>
