@@ -839,8 +839,18 @@ linked files in the mailbox and in group inboxes are different: the report names
 time, when decant gives up on it.
 
 A line of the report gives the cause that Microsoft 365 or decant gave, for example
-`accessDenied: Access denied`. decant tries each failed item again, also when Microsoft 365 refused
-it, so the line does not say that an error is permanent.
+`invalidRequest`. decant tries each failed item again, so the line does not say that an error is
+permanent.
+
+A linked file that you do not have access to is not a failure. Microsoft 365 refuses it with
+`accessDenied` (status 403), and your browser shows "You need access". This applies to a file
+linked from a mail, from a group inbox thread or from a chat. The report names the file in the
+list of files that decant left in place, with the reason `no access`. The note or the card gives
+the same reason.
+
+decant does not try such a file again, and the run does not end with exit code 3 for this cause.
+To get the file, ask its owner for access. decant reads the file again when the thread
+or the day of the chat changes.
 
 In one run, decant tries a call again after a server error or a throttle of Microsoft 365, with a
 wait between the tries. The library cannot read the answer that Microsoft 365 gives for some files,
@@ -1522,8 +1532,9 @@ these entries gets no file.
 
 A file shared in a chat is in the OneDrive of the person who sent it, or in SharePoint. decant
 downloads it and converts it as it does for a file linked from a mail: the original, its text and a
-card go in `<day>/_linked/`, and the note links to the card. A file that you cannot open is named in
-the note and in `kb/Chats/_sync-report.md`, and the note is written.
+card go in `<day>/_linked/`, and the note links to the card. A file that decant cannot get is named in
+the note and in `kb/Chats/_sync-report.md`, and the note is written. A file that you do not have
+access to is named with the reason `no access`, and decant does not try the chat again for it.
 
 The text of a message is markdown. A reply that quotes a message shows the quote as a markdown
 quote, and bold text, lists, tables and code keep their format. decant converts the messages of one

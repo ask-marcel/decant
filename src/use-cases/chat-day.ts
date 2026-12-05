@@ -7,10 +7,11 @@ import type { DayRecord } from '../domain/chat-state.ts';
 import { extensionOf } from '../domain/conversion-plan.ts';
 import { safeSegment } from '../domain/kb-path.ts';
 import { underName } from '../domain/mail-state.ts';
+import { NO_ACCESS_REASON } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import type { ConvertFile } from './convert-file.ts';
-import type { ChatReader } from './ports/chat-reader.ts';
+import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader, EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -19,7 +20,7 @@ import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
-import { linkedFiles, writeLinkCards } from './thread-links.ts';
+import { linkedFiles, refusedAccess, writeLinkCards } from './thread-links.ts';
 import type { LinkedTally } from './thread-links.ts';
 
 // What filing one day of a chat asks of the outside: the pictures and the file links of a message,
@@ -61,7 +62,11 @@ const LINKED_FOLDER = '_linked';
 const INLINE_FOLDER = '_inline';
 
 // A file a message shared, once the source was asked where it sits: the drive item it is, or why not.
-type Resolved = { readonly messageId: string; readonly file: ChatFile; readonly link?: LinkedFile; readonly reason?: string };
+// `refused` marks a file the person has no access to: it is left in place, not tried again.
+type Resolved = { readonly messageId: string; readonly file: ChatFile; readonly link?: LinkedFile; readonly reason?: string; readonly refused?: true };
+
+const unresolved = (messageId: string, file: ChatFile, error: ChatReaderError): Resolved =>
+  refusedAccess(error) ? { messageId, file, reason: NO_ACCESS_REASON, refused: true } : { messageId, file, reason: `${error.kind}: ${error.message}` };
 
 const resolveFiles = async (deps: ChatDayDeps, messages: ReadonlyArray<ChatMessage>): Promise<ReadonlyArray<Resolved>> => {
   const resolved: Resolved[] = [];
@@ -69,7 +74,7 @@ const resolveFiles = async (deps: ChatDayDeps, messages: ReadonlyArray<ChatMessa
     for (const file of message.files) {
       const link = await deps.reader.fileLink(file);
       if (!link.ok) deps.logger.warn('chat.file-unresolved', { message: message.id, cause: link.error.kind });
-      resolved.push(link.ok ? { messageId: message.id, file, link: link.value } : { messageId: message.id, file, reason: `${link.error.kind}: ${link.error.message}` });
+      resolved.push(link.ok ? { messageId: message.id, file, link: link.value } : unresolved(message.id, file, link.error));
     }
   }
   return resolved;
@@ -229,9 +234,10 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const pictures = await savePictures(deps, place, here, day, before);
   const messages = notedMessages(place, day.day, resolved, pulled.tally, pictures);
   const document = renderDayNote({ chat: place.name, kind: place.kind, members: place.members, day: day.day, zone: deps.timezone, messages, syncedAt: deps.clock.nowIso() });
-  const unresolved = resolved.flatMap((one) => (one.reason === undefined ? [] : [{ path: one.file.name, reason: one.reason }]));
+  const unplaced = resolved.flatMap((one) => (one.reason === undefined || one.refused === true ? [] : [{ path: one.file.name, reason: one.reason }]));
+  const noAccess = resolved.flatMap((one) => (one.refused === true ? [{ path: one.file.name, reason: NO_ACCESS_REASON }] : []));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
-  const failed = inDay(place, day.day, [...unresolved, ...pulled.tally.failed, ...unsaved]);
+  const failed = inDay(place, day.day, [...unplaced, ...pulled.tally.failed, ...unsaved]);
   const written = await writeNote(deps, file, before, document);
   if (written.refused !== undefined) return { failed: [...failed, { path: `${place.name}/${day.day}`, reason: written.refused }], skipped: [] };
   const saved = pictures.flatMap((one) => one.paths.filter((path): path is string => path !== undefined));
@@ -239,7 +245,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   // A file the source could not place this time may be one the day pulled before: nothing under the
   // linked folder is taken for gone, and what it was named and pulled at is kept, until a write that
   // places every file.
-  const waiting = unresolved.length > 0;
+  const waiting = unplaced.length > 0;
   const kept = await letStaleGo(deps, before, now, waiting ? [...pulled.tally.unread, `${here}/${LINKED_FOLDER}`] : pulled.tally.unread);
   const record: DayRecord = {
     file,
@@ -250,5 +256,5 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
   };
-  return { record, failed, skipped: inDay(place, day.day, pulled.tally.skipped), archived: written.archived };
+  return { record, failed, skipped: inDay(place, day.day, [...noAccess, ...pulled.tally.skipped]), archived: written.archived };
 };
