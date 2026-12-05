@@ -15,6 +15,8 @@ export type ChatReaderSeed = {
   // The drive item each shared file is, by the address the message gave for it. One with no entry
   // here does not resolve.
   readonly links?: Readonly<Record<string, LinkedFile>>;
+  // Only the files named here, by their address, fail to resolve with this error.
+  readonly failLinks?: Readonly<Record<string, ChatReaderError>>;
   readonly failChats?: ChatReaderError;
   // Only the chats named here fail to read, so one can fail while the rest land beside it.
   readonly failMessagesOf?: Readonly<Record<string, ChatReaderError>>;
@@ -54,6 +56,8 @@ export const createChatReaderFake = (seed: ChatReaderSeed = {}): ChatReaderFake 
     },
     fileLink: async (file) => {
       calls.push(`fileLink:${file.name}`);
+      const refused = seed.failLinks?.[file.url];
+      if (refused !== undefined) return err(refused);
       const link = seed.links?.[file.url];
       return link === undefined ? err({ kind: 'permanent', message: `${file.name} is not a file in a library` }) : ok(link);
     },
