@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filesUnder } from './check-mutation-files.ts';
+import { FILE_SCORES } from './stryker-file-scores.mjs';
 
 const mutants = (counts: Readonly<Record<string, number>>): ReadonlyArray<{ readonly status: string }> =>
   Object.entries(counts).flatMap(([status, count]) => Array.from({ length: count }, () => ({ status })));
@@ -33,12 +34,13 @@ describe('holding each mutated file to the break, not only their total', () => {
     expect(filesUnder(report, 90)).toStrictEqual([]);
   });
 
-  it('run on a report, the check exits non-zero and names the file', () => {
+  it('run on the file scores that the reporter writes, the check exits non-zero and names the file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mutation-report-'));
+    writeFileSync(join(dir, 'stryker.conf.json'), JSON.stringify({ thresholds: { break: 90 } }));
+    mkdirSync(join(dir, 'reports', 'mutation'), { recursive: true });
     const run = (files: Readonly<Record<string, Readonly<Record<string, number>>>>): { readonly code: number; readonly out: string } => {
-      const path = join(dir, 'mutation.json');
-      writeFileSync(path, JSON.stringify({ files: Object.fromEntries(Object.entries(files).map(([file, counts]) => [file, { mutants: mutants(counts) }])) }));
-      const ran = Bun.spawnSync(['bun', 'run', 'scripts/check-mutation-files.ts', path], { cwd: join(import.meta.dir, '..') });
+      writeFileSync(join(dir, FILE_SCORES), JSON.stringify({ files: Object.fromEntries(Object.entries(files).map(([file, counts]) => [file, { mutants: mutants(counts) }])) }));
+      const ran = Bun.spawnSync(['bun', 'run', join(import.meta.dir, 'check-mutation-files.ts')], { cwd: dir });
       return { code: ran.exitCode, out: ran.stdout.toString() };
     };
 

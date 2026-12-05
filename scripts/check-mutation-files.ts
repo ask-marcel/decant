@@ -2,7 +2,12 @@
 // passes while the others carry it (lessons.archive.md, 2026-08-30). Run after Stryker, this reads
 // the report it just wrote and fails on any single file under the same break threshold.
 //
-//   bun run scripts/check-mutation-files.ts [report]   (default reports/mutation/mutation.json)
+//   bun run scripts/check-mutation-files.ts [report]   (default reports/mutation/file-scores.json)
+//
+// The report is the one that the file-scores reporter writes (scripts/stryker-file-scores.mjs): the
+// status of each mutant, with none of the test output that made Stryker's own json report too long.
+
+import { FILE_SCORES } from './stryker-file-scores.mjs';
 
 type Mutant = { readonly status: string };
 
@@ -29,7 +34,7 @@ export const filesUnder = (report: MutationReport, threshold: number): ReadonlyA
 const main = async (): Promise<number> => {
   const config = (await Bun.file('stryker.conf.json').json()) as { readonly thresholds: { readonly break: number } };
   const threshold = config.thresholds.break;
-  const under = filesUnder((await Bun.file(process.argv[2] ?? 'reports/mutation/mutation.json').json()) as MutationReport, threshold);
+  const under = filesUnder((await Bun.file(process.argv[2] ?? FILE_SCORES).json()) as MutationReport, threshold);
   if (under.length === 0) {
     console.log(`check-mutation-files: every mutated file is at or above the break of ${threshold}`);
     return 0;
