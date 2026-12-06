@@ -594,3 +594,23 @@ describe('remembering a conversation the run could not write', () => {
     expect(retriedThreads(withRetry(emptyMailboxState(), 'd9f4e0a3c1', { attempts: 3, reason: 'permanent: thread refused' }).retry, [])).toStrictEqual([]);
   });
 });
+
+describe('the ids of the trash and the junk folder kept in the mailbox state', () => {
+  it('are read back with the state', () => {
+    const state = { ...emptyMailboxState(), wellKnown: { deletedItems: 'AAMk-bin', junkEmail: 'AAMk-junk' } };
+
+    expect(parseMailboxState(JSON.parse(serializeMailboxState(state)))).toEqual({ ok: true, value: state });
+  });
+
+  it('a state with no ids gives none', () => {
+    const parsed = parseMailboxState(JSON.parse(serializeMailboxState(emptyMailboxState())));
+
+    expect(parsed.ok && parsed.value.wellKnown).toBeUndefined();
+  });
+
+  it('an id that is not text is not read back', () => {
+    const parsed = parseMailboxState({ ...emptyMailboxState(), wellKnown: { deletedItems: 3, junkEmail: 'AAMk-junk' } });
+
+    expect(parsed.ok && parsed.value.wellKnown).toStrictEqual({ junkEmail: 'AAMk-junk' });
+  });
+});

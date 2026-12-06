@@ -8,6 +8,8 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { wellKnownOf } from './well-known-folders.ts';
+import type { WellKnownFolders } from './well-known-folders.ts';
 
 // What a mailbox run leaves behind: a cursor per folder, what every conversation produced, and the
 // files already fetched, so a re-run converts nothing it has seen and a stop loses one thread.
@@ -127,6 +129,9 @@ export type MailboxState = {
   // The addresses the mailbox sends from, as the last sweep read them: what tells the message index a
   // message sent from one received. Additive: a file from before holds none.
   readonly ownAddresses: ReadonlyArray<string>;
+  // The ids of the trash and the junk folder, which a prune compares with the folder of a draft.
+  // Additive: a file from before holds none, and the next sweep asks for them.
+  readonly wellKnown?: WellKnownFolders;
 } & PruneMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -235,6 +240,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     titles: textsOf(raw['titles']),
     unsweptFolders: textsOf(raw['unsweptFolders']),
     ownAddresses: stringList(raw['ownAddresses']),
+    ...wellKnownOf(raw['wellKnown']),
     ...pruneMarkOf(raw),
   });
 };

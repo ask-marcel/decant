@@ -2,6 +2,7 @@ import type { MailDeltaPage, MailMessage } from '../../domain/mail-message.ts';
 import type { MessageHeader } from '../../domain/root-message-id.ts';
 import type { MailFolder } from '../../domain/mail-folder.ts';
 import type { Result } from '../../domain/result.ts';
+import type { WellKnownName } from '../../domain/well-known-folders.ts';
 import type { DriveReaderError, EmbeddedImage } from './drive-reader.ts';
 
 // Mail fails the same ways SharePoint does: the same Graph client is underneath, and the run reacts
@@ -68,6 +69,9 @@ export type MailSweep = {
   // The addresses this mailbox sends from, in lower case: what tells a message it sent from one it
   // received, whatever folder either was filed in.
   readonly ownAddresses: () => Promise<Result<ReadonlyArray<string>, MailReaderError>>;
+  // The id of the trash or of the junk folder, by its well-known name, which Graph takes in each
+  // language. None when the folder holds no message.
+  readonly wellKnownFolderId: (name: WellKnownName) => Promise<Result<string | undefined, MailReaderError>>;
 };
 
 // Finding one conversation from what a person holds of it: the address of a mail in Outlook on the

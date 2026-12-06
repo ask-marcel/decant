@@ -415,3 +415,24 @@ describe('reading the addresses the mailbox sends from', () => {
     expect(await reader.ownAddresses()).toEqual({ ok: false, error: { kind: 'permanent', message: 'forbidden' } });
   });
 });
+
+describe('the id of a well-known folder, in each language of the mailbox', () => {
+  it('is the parent folder of one message, asked for by the well-known name', async () => {
+    const { reader, recorded } = readerFor({ 'list-mail-folder-messages': ok({ value: [{ parentFolderId: 'AAMk-bin' }] }) });
+
+    expect(await reader.wellKnownFolderId('deleteditems')).toEqual({ ok: true, value: 'AAMk-bin' });
+    expect(recorded).toEqual([{ name: 'list-mail-folder-messages', params: { mailFolderId: 'deleteditems', top: '1', select: 'parentFolderId' } }]);
+  });
+
+  it('an empty folder gives no id', async () => {
+    const { reader } = readerFor({ 'list-mail-folder-messages': ok({ value: [] }) });
+
+    expect(await reader.wellKnownFolderId('junkemail')).toEqual({ ok: true, value: undefined });
+  });
+
+  it('a refusal of Graph is passed back', async () => {
+    const { reader } = readerFor({ 'list-mail-folder-messages': err({ type: 'api_error', status: 403, message: 'forbidden' }) });
+
+    expect(await reader.wellKnownFolderId('deleteditems')).toEqual({ ok: false, error: { kind: 'permanent', message: 'forbidden' } });
+  });
+});

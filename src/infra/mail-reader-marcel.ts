@@ -221,6 +221,12 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       const raw = await call('get-current-user', { select: 'mail,userPrincipalName' });
       return raw.ok ? ok(addressesOf(raw.value)) : raw;
     },
+    // Graph takes a well-known name in place of the id of a folder, in each language, and the library
+    // has no call that reads one folder: one message of the folder names its parent. One page only.
+    wellKnownFolderId: async (name) => {
+      const raw = await call('list-mail-folder-messages', { mailFolderId: name, top: '1', select: 'parentFolderId' });
+      return raw.ok ? ok(listOf(raw.value).flatMap((message) => readString(message, 'parentFolderId') ?? [])[0]) : raw;
+    },
     messageMarkdown: async (messageId) => textOf('convert-mail-to-markdown', { messageId }),
     attachments: async (messageId) => {
       const raw = await call('list-mail-attachments', { messageId, select: ATTACHMENT_FIELDS });
