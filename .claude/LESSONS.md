@@ -490,3 +490,9 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 - [gotcha] In Git Bash, a heredoc that writes Python or a regex into a file can change `\\1` to a
   control byte and `\\r\\n` to real line breaks. For exact swaps in source files, use a Bun
   script that reads the file, swaps each text exactly once, and keeps its line endings.
+
+- [decision] Graph answers 403 (`accessDenied`) for a linked file that the signed-in person cannot
+  open, and the browser shows "You need access" too. The library maintainers confirmed on
+  2026-12-05 that this is correct Graph behavior. decant names such a file as left in place, with
+  `NO_ACCESS_REASON`. It is not a failure, so it does not go into a retry ledger. `refusedAccess` in
+  `thread-links.ts` is the one check, and every route that resolves or reads a linked file uses it.
