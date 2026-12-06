@@ -40,6 +40,9 @@ export type MailReaderSeed = {
   readonly failAttachmentList?: MailReaderError;
   // Fails one kind of call only, keyed by its name, so a single guard can be exercised alone.
   readonly failCalls?: Readonly<Record<string, MailReaderError>>;
+  // What each well-known folder gives, by its well-known name: its id, or an error. A name not here is
+  // an empty folder, which gives no id.
+  readonly wellKnown?: Readonly<Record<string, string | MailReaderError>>;
 };
 
 const CONVERSATION_ID_REFUSED: MailReaderError = {
@@ -122,6 +125,11 @@ export const createMailReaderFake = (seed: MailReaderSeed = {}): MailReaderFake 
     ownAddresses: async () => {
       const refused = seed.failCalls?.['ownAddresses'];
       return refused ? err(refused) : ok(seed.own ?? []);
+    },
+    wellKnownFolderId: async (name) => {
+      calls.push(`wellKnownFolderId:${name}`);
+      const given = seed.wellKnown?.[name];
+      return typeof given === 'object' ? err(given) : ok(given);
     },
     messageOfLink: async (url) => {
       const found = seed.messageLinks?.[url];

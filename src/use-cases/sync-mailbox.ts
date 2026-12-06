@@ -9,6 +9,7 @@ import { rootMessageId } from '../domain/root-message-id.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
 import type { AttachmentRecord, LinkedRecord, MailboxState, SweptMarks, ThreadRecord } from '../domain/mail-state.ts';
+import { WELL_KNOWN_FOLDERS, unknownFolders, withWellKnown } from '../domain/well-known-folders.ts';
 import {
   MAILBOX_ID,
   MAILBOX_NAME,
@@ -364,7 +365,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   }
   const folders = await folderTree(deps);
   if (!folders.ok) return stepFailure('listFolders', folders.error);
-  const addressed = await ownAddressesRead(deps, state);
+  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state));
   deps.progress.start(folders.value.swept.length, SWEEPING);
   const named = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   const swept = await sweepFolders(deps, named, folders.value.swept, input.since);
@@ -389,6 +390,18 @@ const ownAddressesRead = async (deps: SyncMailboxDeps, state: MailboxState): Pro
   if (own.ok) return withOwnAddresses(state, own.value);
   deps.logger.warn('mail.owner-unread', { cause: own.error.kind });
   return state;
+};
+
+// The ids of the trash and the junk folder, asked for only while the state does not hold them: the id
+// of a folder does not change. An empty folder names none, and a failed read leaves it to the next run.
+const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState): Promise<MailboxState> => {
+  let current = state;
+  for (const key of unknownFolders(state.wellKnown)) {
+    const id = await deps.reader.wellKnownFolderId(WELL_KNOWN_FOLDERS[key]);
+    if (!id.ok) deps.logger.warn('mail.well-known-unread', { folder: WELL_KNOWN_FOLDERS[key], cause: id.error.kind });
+    if (id.ok && id.value !== undefined) current = withWellKnown(current, key, id.value);
+  }
+  return current;
 };
 
 const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders: ReadonlyArray<MailFolder>, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {
