@@ -172,6 +172,22 @@ lists, the Planner plans, the files of the libraries (SharePoint sites, OneDrive
 the pages of the OneNote notebooks, the SharePoint lists and the people directory give rows. The
 fields, their values and the rule of the stamp are in [docs/change-file.md](docs/change-file.md).
 
+Each run that could not get one item or more also writes `kb/_runs/<stamp>/problems.jsonl`, in
+the same folder: one JSON line for each item that failed, that failed 3 times, or that you cannot
+open at the source (`no-access`). The line of a file from a Teams chat or a mail gives the id of
+the message and the link of the file. Thus a program can list the files that you
+cannot open, and you can ask their owners for access. After the `changes:` line, decant prints the
+path of the file on a line of its own:
+
+```text
+problems: /data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl
+```
+
+A run with no problem and a dry run write no file and print no line. A run that stops writes the
+problems of the sources that ran before it stopped. The same `--keep-runs` rule deletes the file.
+The text of the `_sync-report.md` files stays the same. The fields and their values are in
+[docs/problems-file.md](docs/problems-file.md).
+
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
 To do this, the calendar reads each event of `kb/Calendar/` one time.
@@ -472,7 +488,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--plans all` | Sync every Planner plan without the picker |
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
-| `--keep-runs <days>` | Keep the change files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
+| `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
 | `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
 | `--prune-skip <kinds>` | Leave these kinds of source out of the prune, with commas, for example `site,notebook`. Kept with the number |
@@ -499,6 +515,8 @@ kb/
                                     and of the last run of any kind (`last_run`)
   _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed
                                     in each run)
+  _runs/<stamp>/problems.jsonl      one line for each item that the run could not get (see What
+                                    changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
   Picked/...                        the items that `decant get` fetched one at a time (see Get one
