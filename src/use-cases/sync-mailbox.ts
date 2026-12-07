@@ -71,6 +71,9 @@ import { compareText } from '../domain/utilities/compare-text.ts';
 import type { Change } from '../domain/change-row.ts';
 import { MAILBOX_SOURCE, threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'mailbox' as const;
+
 export const MAIL_STATE_FILE = '.sync-state.json';
 
 export type SyncMailboxDeps = {
@@ -646,7 +649,7 @@ export const createSyncMailbox =
     const loaded = await loadMailboxState(deps.files, statePath, deps.logger);
     const queued = await queueWork(deps, input, loaded, statePath);
     if (!queued.ok) return queued;
-    if (input.dryRun) return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary: { ...EMPTY, queued: queued.value.pending.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary: { ...EMPTY, queued: queued.value.pending.length }, notes: NO_NOTES });
     return drainQueue(deps, input, queued.value, statePath);
   };
 
@@ -744,5 +747,5 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, source: MAILBOX_NAME, summary, notes: withAbandoned });
+  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned });
 };

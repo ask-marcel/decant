@@ -62,6 +62,7 @@ const run = async (
   } = {}
 ): Promise<{
   summary: RunSummary;
+  kind?: string;
   source: string;
   notes: RunNotes;
   files: FilesFake;
@@ -99,6 +100,7 @@ const run = async (
   const result = await syncGroup({ group: GROUP, maxBytes: 50 * 1024 * 1024, dryRun: seeds.dryRun ?? false, concurrency: seeds.concurrency ?? 1, since: seeds.since });
   return {
     summary: result.ok ? result.value.summary : ({} as RunSummary),
+    kind: result.ok ? result.value.kind : undefined,
     source: result.ok ? result.value.source : '',
     notes: result.ok ? result.value.notes : { skipped: [], failed: [], givenUp: [], archived: [] },
     files,
@@ -116,6 +118,12 @@ const stateAfter = (files: FilesFake): { threads: Record<string, { lastMessage?:
   JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
 describe('mirroring a group inbox into the knowledge base', () => {
+  it('the run names its kind of source, group, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'group' });
+  });
+
   it('a group nobody has synced before has every thread it holds written as a document', async () => {
     const { summary, asked, files } = await run();
 

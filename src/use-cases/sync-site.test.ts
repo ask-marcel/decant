@@ -44,7 +44,7 @@ const run = async (
     // Awaited before a document is converted, so a test can keep one in progress and say when it ends.
     hold?: (files: FilesFake) => Promise<void>;
   } = {}
-): Promise<{ summary: RunSummary; notes?: RunNotes; files: FilesFake; logger: LoggerFake; progress: ProgressFake; reader: DriveReaderFake; ok: boolean }> => {
+): Promise<{ summary: RunSummary; kind?: string; notes?: RunNotes; files: FilesFake; logger: LoggerFake; progress: ProgressFake; reader: DriveReaderFake; ok: boolean }> => {
   const files = createFilesFake(seeds.files);
   const logger = createLoggerFake();
   const progress = createProgressFake();
@@ -72,7 +72,16 @@ const run = async (
     dryRun: seeds.dryRun ?? false,
     since: seeds.since,
   });
-  return { summary: result.ok ? result.value.summary : ({} as RunSummary), notes: result.ok ? result.value.notes : undefined, files, logger, progress, reader, ok: result.ok };
+  return {
+    summary: result.ok ? result.value.summary : ({} as RunSummary),
+    kind: result.ok ? result.value.kind : undefined,
+    notes: result.ok ? result.value.notes : undefined,
+    files,
+    logger,
+    progress,
+    reader,
+    ok: result.ok,
+  };
 };
 
 const stateAfter = (
@@ -92,6 +101,12 @@ const stateAfter = (
 const REPORT_PATH = 'kb/SharePoint sites/Espace Contoso/_sync-report.md';
 
 describe('reporting what did not reach the knowledge base', () => {
+  it('the run names its kind of source, site, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'site' });
+  });
+
   it('a document of a type this tool does not read is named in the report', async () => {
     const { files } = await run({ reader: { pages: [{ items: [item({ name: 'Demo.mp4', path: 'Films/Demo.mp4' })], skipped: 0, deltaLink: 'c1' }] } });
 

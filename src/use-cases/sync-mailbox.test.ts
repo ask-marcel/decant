@@ -74,6 +74,7 @@ const run = async (
   } = {}
 ): Promise<{
   summary: RunSummary;
+  kind?: string;
   notes?: RunNotes;
   files: FilesFake;
   logger: LoggerFake;
@@ -117,6 +118,7 @@ const run = async (
   });
   return {
     summary: result.ok ? result.value.summary : ({} as RunSummary),
+    kind: result.ok ? result.value.kind : undefined,
     notes: result.ok ? result.value.notes : undefined,
     files,
     logger,
@@ -143,6 +145,12 @@ const stateAfter = (
 } => JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
 describe('syncing a mailbox into the knowledge base', () => {
+  it('the run names its kind of source, mailbox, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'mailbox' });
+  });
+
   it('a mailbox never synced writes one file per conversation it found', async () => {
     const { summary, asked } = await run({ reader: { folders: [folder()], pages: [{ messages: [message()], skipped: 0, deltaLink: 'cursor-1' }] } });
 

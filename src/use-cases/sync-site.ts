@@ -18,6 +18,7 @@ import { PEOPLE_NAME, emptyPeopleState, parsePeopleState } from '../domain/peopl
 import type { PeopleState } from '../domain/people-state.ts';
 import { hasMembers, peopleLinksOf, renderSiteMembers } from '../domain/site-members.ts';
 import type { DriveState, SiteRef, SiteState } from '../domain/site-state.ts';
+import type { SourceKind } from '../domain/sync-state.ts';
 import {
   belongsToAnotherSite,
   emptySiteState,
@@ -100,6 +101,9 @@ export type SourceRun = {
   // Keyed by id, not by name: two sites can carry the same display name, and a report that mistook
   // one for the other would drop the untouched one from its tail, reading as if it were clean.
   readonly id: string;
+  // The kind of source, for the file of the problems of the run. `prune` is the line of a prune
+  // that left files on disk, which is not a source.
+  readonly kind?: SourceKind | 'prune';
   readonly source: string;
   readonly summary: RunSummary;
   readonly notes: RunNotes;
@@ -216,7 +220,7 @@ export const createSyncSite =
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
-    return ok({ id: input.site.id, source: input.site.name, summary, notes });
+    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes });
   };
 
 export const REPORT_FILE_NAME = '_sync-report.md';
