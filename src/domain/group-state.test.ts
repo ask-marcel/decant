@@ -133,3 +133,13 @@ describe('remembering a group thread the run could not write', () => {
     expect(withoutGroupRetry(remembered, 'other')).toEqual(remembered);
   });
 });
+
+describe('the prune mark of a group inbox state', () => {
+  it('is read back with the state, and a state with no mark gives none', () => {
+    const state = { ...emptyGroupState('g1', 'Northwind'), prunedBefore: '2026-11-25', pruneOwed: ['kb/Group inboxes/Northwind/threads/t/note.md'] };
+    const bare = parseGroupState(JSON.parse(serializeGroupState(emptyGroupState('g1', 'Northwind'))));
+
+    expect(parseGroupState(JSON.parse(serializeGroupState(state)))).toEqual({ ok: true, value: state });
+    expect(bare.ok && [bare.value.prunedBefore, bare.value.pruneOwed]).toStrictEqual([undefined, undefined]);
+  });
+});

@@ -176,3 +176,13 @@ describe('remembering a document the run could not read', () => {
     expect(forgotten.retry).toEqual({});
   });
 });
+
+describe('the prune mark of a site state', () => {
+  it('is read back with the state, and a state with no mark gives none', () => {
+    const state = { ...emptySiteState(site), prunedBefore: '2026-11-25', pruneOwed: ['kb/SharePoint sites/Espace Contoso/Documents/Plan.docx.md'] };
+    const bare = parseSiteState(JSON.parse(serializeSiteState(emptySiteState(site))));
+
+    expect(parseSiteState(JSON.parse(serializeSiteState(state)))).toEqual({ ok: true, value: state });
+    expect(bare.ok && [bare.value.prunedBefore, bare.value.pruneOwed]).toStrictEqual([undefined, undefined]);
+  });
+});
