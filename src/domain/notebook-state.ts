@@ -2,7 +2,7 @@ import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
 import type { Notebook, NotebookPage, NotebookSection } from './onenote.ts';
-import { pruneMarkOf } from './prune-mark.ts';
+import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
@@ -115,6 +115,7 @@ export type NotebookWork = { readonly write: ReadonlyArray<ListedPage>; readonly
 // a page the notebook no longer lists is put aside, unless its section is one that could not be
 // listed this run, in which case nothing says the page has gone. A page last changed before the day
 // is left out; the listing is whole every run, so a day moved earlier brings it in with nothing else.
+// A page the state does not hold that a prune deleted is left out too, until an edit after the mark.
 export const notebookWorklist = (state: NotebookState, listed: ReadonlyArray<ListedPage>, unreadSections: ReadonlyArray<string> = [], since?: string): NotebookWork => {
   const present = new Set(listed.map((entry) => entry.page.id));
   const unread = new Set(unreadSections);
@@ -124,7 +125,8 @@ export const notebookWorklist = (state: NotebookState, listed: ReadonlyArray<Lis
         (entry) =>
           state.pages[entry.page.id]?.lastModified !== entry.page.lastModified &&
           !isBefore(entry.page.lastModified, since) &&
-          !isGivenUp(state.retry?.[entry.page.id], entry.page.lastModified)
+          !isGivenUp(state.retry?.[entry.page.id], entry.page.lastModified) &&
+          !(state.pages[entry.page.id] === undefined && prunedAway(state.prunedBefore, entry.page.lastModified, false))
       )
       .sort((left, right) => compareText(left.page.lastModified, right.page.lastModified)),
     archive: Object.entries(state.pages).flatMap(([id, record]) => (present.has(id) || unread.has(record.section) ? [] : [{ id, record }])),
