@@ -9,6 +9,7 @@ import { mailboxPrunes } from './prune-mailbox.ts';
 import { calendarPrunes } from './prune-calendar.ts';
 import { planPrunes, todoPrunes } from './prune-tasks.ts';
 import { archivePrunes, pickedPrunes } from './prune-folders.ts';
+import { chatsPrunes } from './prune-chats.ts';
 import { groupPrunes } from './prune-group.ts';
 import { teamPrunes } from './prune-team.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
@@ -45,6 +46,7 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['todo', async (deps, _input, limit) => todoPrunes(deps, limit)],
   ['plan', async (deps, _input, limit) => planPrunes(deps, limit)],
   ['group', async (deps, _input, limit) => groupPrunes(deps, limit)],
+  ['chats', async (deps, _input, limit) => chatsPrunes(deps, limit)],
   ['team', async (deps, _input, limit) => teamPrunes(deps, limit)],
   ['archive', async (deps) => archivePrunes(deps)],
   ['picked', async (deps) => pickedPrunes(deps)],

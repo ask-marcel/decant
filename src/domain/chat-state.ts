@@ -4,7 +4,7 @@ import type { DayMessages } from './chat-document.ts';
 import type { ChatMessage } from './chat-message.ts';
 import { idHash } from './kb-path.ts';
 import { contentMark } from './item-change.ts';
-import { pruneMarkOf } from './prune-mark.ts';
+import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
@@ -213,12 +213,16 @@ export type DayWork = { readonly write: ReadonlyArray<DayMessages>; readonly gon
 // A read that starts on a day holds only a part of that day where the knowledge base counts its days,
 // and is whole from the day after. A day filed is made again, or taken for gone, only from a read that
 // holds all of it; a day never filed is written from what the read holds, which is where the reach of
-// the run begins.
+// the run begins. A day never filed that a prune deleted (`mark`, its limit day) is not written again:
+// a day of a chat is never live, so the next prune would delete it again.
 const isWhole = (day: string, readFromDay: string | undefined): boolean => readFromDay === undefined || readFromDay < day;
 
-export const dayWork = (record: ChatRecord | undefined, readFromDay: string | undefined, days: ReadonlyArray<DayMessages>): DayWork => {
+export const dayWork = (record: ChatRecord | undefined, readFromDay: string | undefined, days: ReadonlyArray<DayMessages>, mark?: string): DayWork => {
   const filed = record?.days ?? {};
-  const write = days.filter(({ day, messages }) => filed[day] === undefined || (isWhole(day, readFromDay) && filed[day].hash !== dayHash(messages)));
+  const write = days.filter(
+    ({ day, messages }) =>
+      (filed[day] === undefined && !prunedAway(mark, day, false)) || (filed[day] !== undefined && isWhole(day, readFromDay) && filed[day].hash !== dayHash(messages))
+  );
   const read = new Set(days.map(({ day }) => day));
   const gone = Object.keys(filed).filter((day) => isWhole(day, readFromDay) && !read.has(day));
   return { write, gone };
