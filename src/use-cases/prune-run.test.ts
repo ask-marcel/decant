@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { emptyCalendarState, serializeCalendarState } from '../domain/calendar-state.ts';
+import { emptyChatsState, serializeChatsState } from '../domain/chat-state.ts';
+import { emptyGroupState, serializeGroupState } from '../domain/group-state.ts';
+import { emptyNotebookState, serializeNotebookState } from '../domain/notebook-state.ts';
+import { emptySiteState, serializeSiteState } from '../domain/site-state.ts';
+import { emptyTeamState, serializeTeamState, withPost } from '../domain/team-state.ts';
 import type { Change } from '../domain/change-row.ts';
 import { emptyMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { MailboxState } from '../domain/mail-state.ts';
@@ -265,5 +270,111 @@ describe('the pages a prune changes', () => {
     const { logger } = await run(failing, { skip: ['mailbox', 'plan', 'archive', 'picked'] });
 
     expect(logger.calls.filter((call) => call.level === 'warn').map((call) => call.event)).toEqual(['agenda.failed', 'index.failed']);
+  });
+});
+
+// One old unit of each kind that part 2 prunes, each with its state. The notebook state owes a path
+// outside the knowledge base, as a state copied from elsewhere can: the disk refuses its delete, as the
+// guard of the real disk does, and the file stays.
+const OUTSIDE = 'outside/precious.md';
+const PART_TWO: ReadonlyArray<SyncedSource> = [
+  { kind: 'group', id: 'g1', name: 'Sales', lastRun: '', fileCount: 0 },
+  { kind: 'team', id: 't1', name: 'Design', lastRun: '', fileCount: 0 },
+  { kind: 'notebook', id: 'n1', name: 'Field notes', lastRun: '', fileCount: 0 },
+  { kind: 'site', id: 's1', name: 'Northwind', lastRun: '', fileCount: 0, webUrl: 'https://tenant.sharepoint.com/sites/northwind' },
+  { kind: 'site', id: 's2', name: 'Roadmap', lastRun: '', fileCount: 0, webUrl: 'https://tenant.sharepoint.com/contentstorage/CSP_roadmap' },
+];
+
+const library = (site: SyncedSource, root: string): Readonly<Record<string, string>> => ({
+  [`${root}/.sync-state.json`]: serializeSiteState({
+    ...emptySiteState({ id: site.id, name: site.name, webUrl: site.webUrl ?? '' }),
+    drives: {
+      d1: {
+        name: 'Documents',
+        pending: [],
+        retry: {},
+        items: { a: { path: 'Old.docx', cTag: 'c', outputs: [`${root}/Documents/Old.docx.md`], modified: '2026-09-01T09:00:00Z' } },
+      },
+    },
+  }),
+  [`${root}/Documents/Old.docx.md`]: '# Old',
+});
+
+const partTwo = (): FilesFake =>
+  createFilesFake({
+    texts: {
+      'kb/Group inboxes/Sales/.sync-state.json': serializeGroupState({
+        ...emptyGroupState('g1', 'Sales'),
+        threads: {
+          old: { folder: 'old', conversationIds: ['c'], file: 'threads/old/note.md', messageIds: ['p1'], lastMessage: '2026-09-01T09:00:00Z', attachments: [], inlineImages: [] },
+        },
+      }),
+      'kb/Group inboxes/Sales/threads/old/note.md': '# Old',
+      'kb/Chats/.sync-state.json': serializeChatsState({
+        ...emptyChatsState(),
+        chats: {
+          c1: {
+            name: 'Budget',
+            folder: 'Budget',
+            kind: 'group',
+            lastMessageAt: '2026-09-01T09:00:00Z',
+            days: { '2026-09-01': { file: 'kb/Chats/Budget/2026-09-01.md', hash: 'h', messages: 1 } },
+          },
+        },
+      }),
+      'kb/Chats/Budget/2026-09-01.md': '# 1 September',
+      'kb/Teams/Design/.sync-state.json': serializeTeamState(
+        withPost(emptyTeamState('t1', 'Design'), '19:gen', 'General', 'a', {
+          file: 'kb/Teams/Design/General/2026-09-01/Post a.md',
+          lastModified: '2026-09-01T09:00:00Z',
+          title: 'Post a',
+        })
+      ),
+      'kb/Teams/Design/General/2026-09-01/Post a.md': '# Post a',
+      'kb/OneNote/Field notes/.sync-state.json': serializeNotebookState({
+        ...emptyNotebookState({ id: 'n1', name: 'Field notes', webUrl: '', site: undefined }),
+        pages: { p1: { file: 'kb/OneNote/Field notes/Visits/Old.md', lastModified: '2026-09-01T09:00:00Z', title: 'Old', section: 's' } },
+        pruneOwed: [OUTSIDE],
+      }),
+      'kb/OneNote/Field notes/Visits/Old.md': '# Old',
+      ...library(PART_TWO[3] as SyncedSource, 'kb/SharePoint sites/Northwind'),
+      ...library(PART_TWO[4] as SyncedSource, 'kb/Loop workspaces/Roadmap'),
+      [OUTSIDE]: 'not part of the knowledge base',
+    },
+  });
+
+const pruneAll = async (files: FilesFake, skip: ReadonlyArray<PruneKind> = []): Promise<Ran['outcome']> =>
+  createPrune({
+    files,
+    disk: createPruneDiskFake(files, { busy: [OUTSIDE] }),
+    logger: createLoggerFake(),
+    kbRoot: 'kb',
+    timezone: 'UTC',
+    today: () => '2026-12-02',
+    sources: async () => ok(PART_TWO),
+    owesDelete: async () => undefined,
+  })({ days: 7, dryRun: false, skip, keepFolders: [], keepList: new Set() });
+
+describe('a prune over every kind of part 2', () => {
+  it('prunes each kind in its order, a kind left out is not read, and a path outside the knowledge base that a state owes is refused and stays', async () => {
+    const files = partTwo();
+    const outcome = await pruneAll(files);
+
+    expect(outcome.ok && outcome.value.map((source) => [source.source, source.pruned, source.stuck])).toEqual([
+      ['Sales', 1, 0],
+      ['Chats', 1, 0],
+      ['Design', 1, 0],
+      ['Field notes', 1, 1],
+      ['Northwind', 1, 0],
+      ['Roadmap', 1, 0],
+    ]);
+    expect(files.written.get(OUTSIDE)).toBe('not part of the knowledge base');
+    const left: ReadonlyArray<readonly [PruneKind, string]> = [
+      ['group', 'Sales'],
+      ['chats', 'Chats'],
+      ['team', 'Design'],
+      ['notebook', 'Field notes'],
+    ];
+    for (const [kind, name] of left) expect(names(await pruneAll(partTwo(), [kind]))).not.toContain(name);
   });
 });
