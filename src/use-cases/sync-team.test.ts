@@ -82,6 +82,12 @@ type StoredState = {
 const stateOf = (files: FilesFake): StoredState => JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
 describe('syncing the channels of a Microsoft Team', () => {
+  it('the run names its kind of source, team, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'team' });
+  });
+
   it('a first run reads each channel whole, writes every post under the day it last changed, and keeps the cursor for next time', async () => {
     const done = await run();
 

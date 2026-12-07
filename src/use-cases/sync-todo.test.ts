@@ -78,6 +78,12 @@ const run = async (
 };
 
 describe('syncing a Microsoft To Do list', () => {
+  it('the run names its kind of source, todo, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'todo' });
+  });
+
   // A knowledge base that sits deep on a Windows disk leaves fewer characters for each path: what
   // stands in front of it is taken off the budget before any name is planned.
   it('a task in a knowledge base deep on the disk is filed under a name cut to what Windows accepts', async () => {

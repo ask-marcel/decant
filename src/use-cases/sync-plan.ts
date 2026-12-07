@@ -40,6 +40,9 @@ import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'plan' as const;
+
 export const PLAN_STATE_FILE = '.sync-state.json';
 
 // Planner is read whole each run, so a task a prune deleted is listed again each run: one the state
@@ -368,7 +371,7 @@ const finish = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, be
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, roots.root, input.plan.title, done.summary, notes);
-  return ok({ id: input.plan.id, source: input.plan.title, summary: done.summary, notes });
+  return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: done.summary, notes });
 };
 
 // Every task's details are read on every run, so one that could not be read is asked for again each
@@ -401,7 +404,7 @@ export const createSyncPlan =
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, state, deps.pathBudget);
     const entries = await inWindows(placed, input.concurrency, async (planned): Promise<Writing> => ({ read: await readOne(deps, planned.task), planned }));
     const work = owed(state, entries, labels);
-    if (input.dryRun) return ok({ id: input.plan.id, source: input.plan.title, summary: { ...EMPTY, queued: work.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: work.length }, notes: NO_NOTES });
     const names: Names = { people: await namesOf(deps, plan.value.tasks, input.concurrency), labels };
     deps.progress.start(work.length, input.plan.title);
     const opening = triedDetails(state, entries);

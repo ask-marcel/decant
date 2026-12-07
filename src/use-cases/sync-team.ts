@@ -42,6 +42,9 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'team' as const;
+
 export const TEAM_STATE_FILE = '.sync-state.json';
 
 export type SyncTeamDeps = {
@@ -371,7 +374,7 @@ export const createSyncTeam =
     const loaded = withinReach(await loadState(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team), input);
     const done = await syncChannels(deps, input, { ...loaded, version: TEAM_STATE_VERSION });
     if (!done.ok) return done;
-    if (input.dryRun) return ok({ id: input.team.id, source: input.team.name, summary: done.value.summary, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes: NO_NOTES });
     // Saved once at the end as well as per window, so a run that found nothing to write still
     // stamps its own file rather than carrying the date of the last run that found work.
     const saved = await save(deps, input, done.value.state);
@@ -379,5 +382,5 @@ export const createSyncTeam =
     const after = done.value.state.retry;
     const notes = withGaveUp({ ...done.value.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
     await writeReport(deps, input, teamRoot(deps.kbRoot, input.team.name), input.team.name, done.value.summary, notes);
-    return ok({ id: input.team.id, source: input.team.name, summary: done.value.summary, notes });
+    return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes });
   };
