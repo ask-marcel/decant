@@ -10,7 +10,8 @@ export type FolderFile = { readonly path: string; readonly modified: string };
 // `2026-10-13`, or `2026-10-13-2` for the second set of that day.
 const DAY_FOLDER = /^(\d{4}-\d{2}-\d{2})(?:-\d+)?$/;
 
-const isDay = (day: string): boolean => !Number.isNaN(Date.parse(day)) && new Date(Date.parse(day)).toISOString().slice(0, 10) === day;
+// A day written as the sync writes one, which is a day of the calendar.
+export const isDay = (day: string): boolean => !Number.isNaN(Date.parse(day)) && new Date(Date.parse(day)).toISOString().slice(0, 10) === day;
 
 const unitOf = (
   sourceKind: 'archive' | 'picked',
