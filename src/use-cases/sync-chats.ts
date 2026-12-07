@@ -28,6 +28,8 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { withoutPruneMark } from '../domain/prune-mark.ts';
+import { widens } from '../domain/sync-window.ts';
 import { writeDay } from './chat-day.ts';
 import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
@@ -148,7 +150,7 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     return { written: 0, failed: [{ path: place.name, reason: `its messages could not be read: ${messages.error.message}` }], skipped: [], archived: [], changes: [] };
   }
   const before = state.chats[read.chat.id];
-  const work = dayWork(before, read.from, byDay(messages.value, deps.timezone));
+  const work = dayWork(before, read.from, byDay(messages.value, deps.timezone), state.prunedBefore);
   let record = chatRecord(read, before, input.since);
   const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[] } = {
     written: 0,
@@ -253,6 +255,11 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
   return { progressing, saved };
 };
 
+// A day given by hand before the one a chat was read under gets its old days again: the mark of the
+// last prune goes, for all the chats.
+const withinReach = (state: ChatsState, since: string | undefined): ChatsState =>
+  Object.values(state.chats).some((record) => widens(record.since, since)) ? withoutPruneMark(state) : state;
+
 export const createSyncChats =
   (deps: SyncChatsDeps): SyncChats =>
   async (input) => {
@@ -261,7 +268,7 @@ export const createSyncChats =
     if (!chats.ok) return failed('listChats', chats.error.kind, chats.error.message);
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
-    const state = following(loaded, asked.value);
+    const state = withinReach(following(loaded, asked.value), input.since);
     const reads = chatWork(state, chats.value, input.since);
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
     const { progressing, saved } = await readChats(deps, input, state, reads);
