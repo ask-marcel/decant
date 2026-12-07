@@ -27,3 +27,6 @@ export const withWellKnown = <S extends { readonly wellKnown?: WellKnownFolders 
   ...state,
   wellKnown: { ...state.wellKnown, [key]: id },
 });
+
+// The ids of the folders that the state holds, for a check of the folder of a message.
+export const knownIds = (known: WellKnownFolders | undefined): ReadonlySet<string> => new Set(KEYS.flatMap((key) => known?.[key] ?? []));

@@ -106,3 +106,19 @@ describe('pruning what decant get fetched', () => {
     ]);
   });
 });
+
+describe('pruning the local files that decant get fetched', () => {
+  it('a file of Picked/Local written before the limit goes with its copies, and one written after the limit stays', async () => {
+    const files = createFilesFake({
+      texts: {
+        'kb/Picked/Local/Plan.docx.md': '# Plan',
+        'kb/Picked/Local/Plan.docx': 'docx',
+        'kb/Picked/Local/Offer.pdf.md': '# Offer',
+      },
+    });
+    const { rows } = await prune(files, { modified: { 'kb/Picked/Local/Offer.pdf.md': '2026-12-01T10:00:00Z' } });
+
+    expect([...files.written.keys()]).toStrictEqual(['kb/Picked/Local/Offer.pdf.md']);
+    expect(rows.map((row) => [row.sourceKind, row.source, row.key, row.path])).toEqual([['picked', 'Picked', 'Local/Plan.docx.md', 'Picked/Local/Plan.docx.md']]);
+  });
+});

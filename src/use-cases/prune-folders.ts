@@ -31,12 +31,14 @@ export const archivePrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArra
 };
 
 // What `decant get` fetched: each thread folder under `Picked/Mailbox/threads/`, and each file under
-// `Picked/Files/`. The pictures of `Picked/Mailbox/_inline/` stay: no state says which thread shows them.
+// `Picked/Files/` and `Picked/Local/`. The pictures of `Picked/Mailbox/_inline/` stay: no state says
+// which thread shows them.
 export const pickedPrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArray<SourcePrune>> => {
   const root = `${deps.kbRoot}/Picked`;
   const threadsRoot = `${root}/Mailbox/threads`;
   const threads = await Promise.all(
     (await namesUnder(deps, threadsRoot)).map(async (name) => ({ folder: `${threadsRoot}/${name}`, files: await filesUnder(deps, `${threadsRoot}/${name}`) }))
   );
-  return noState('Picked', root, pickedUnits(deps.kbRoot, threads, await filesUnder(deps, `${root}/Files`)));
+  const picked = [...(await filesUnder(deps, `${root}/Files`)), ...(await filesUnder(deps, `${root}/Local`))];
+  return noState('Picked', root, pickedUnits(deps.kbRoot, threads, picked));
 };
