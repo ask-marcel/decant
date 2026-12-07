@@ -69,10 +69,13 @@ Example (one line, made-up values):
 |---|---|
 | `failed` | decant could not get the item. The next run tries again. |
 | `given-up` | The item failed 3 times, and this run was the third time. decant does not try again until the item changes at the source. A later run does not give the row again. |
-| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. decant does not try again. Only the owner of the item can give you access. |
+| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, decant does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. |
 
 A run gives a `failed` row for each run that fails on the item. Thus the same item can be in the
 files of 3 runs.
+
+A full Teams chat or Teams channel that refuses you gives a `no-access` row in each run that reaches
+it.
 
 ### Values of `kind`
 
@@ -84,7 +87,10 @@ files of 3 runs.
 
 ## Which sources fill which fields
 
-- The Teams chats fill `place` (the chat), `day`, `message_id` and `url` for a shared file.
+- The Teams chats fill `place` (the chat), `day`, `message_id` and `url` for a shared file. For
+  a full chat that you cannot open, they fill only `place` (the chat), and `item` is the chat.
+- The Teams channels fill `place` (the channel) for a full channel that you cannot open, and
+  `item` is the channel.
 - The mailbox and the group inboxes fill `place` (the thread note) for an attachment and a linked
   file. For a linked file, they also fill `message_id` and `url`.
 - The other sources fill the fields that each row has. `place`, `day`, `message_id` and `url`

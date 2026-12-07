@@ -1547,6 +1547,11 @@ The `_sync-report.md` of the team then names that channel as failed, and decant 
 it. The other channels and sources continue, and the run ends with exit code 3. The next run tries
 that channel again. Only an expired sign-in stops the run.
 
+If Graph refuses the posts of a channel with status 403, you do not have access to that channel.
+The report names the channel in the list of items that decant left in place, with the reason
+`no access`. This is not a failure, and the run does not end with exit code 3 for this cause. Each
+run sends one request for that channel again.
+
 Only the channels of Teams you are a member of are offered, and only their standard, private and
 shared channels as Graph lists them. Teams chats (one-to-one, group and meeting chats) are a
 different source: see What a Teams chats sync writes.
@@ -1598,6 +1603,11 @@ downloads it and converts it as it does for a file linked from a mail: the origi
 card go in `<day>/_linked/`, and the note links to the card. A file that decant cannot get is named in
 the note and in `kb/Chats/_sync-report.md`, and the note is written. A file that you do not have
 access to is named with the reason `no access`, and decant does not try the chat again for it.
+
+If Teams refuses the messages of a full chat with status 403, you do not have access to that chat.
+An example is a meeting chat that you are not in. The report names the chat in the list of items that
+decant left in place, with the reason `no access`. This is not a failure, and the run does not end
+with exit code 3 for this cause. Each run sends one request for that chat again.
 
 The text of a message is markdown. A reply that quotes a message shows the quote as a markdown
 quote, and bold text, lists, tables and code keep their format. decant converts the messages of one

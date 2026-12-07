@@ -36,10 +36,11 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, forgetAttempts, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
-import { withGaveUp } from '../domain/report.ts';
+import { NO_ACCESS_REASON, withGaveUp } from '../domain/report.ts';
 import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { refusedAccess } from './thread-links.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
@@ -320,11 +321,19 @@ const writeIndex = async (context: ChannelContext, state: TeamState): Promise<vo
   if (!written.ok) deps.logger.warn('index.failed', { path, cause: written.error.kind });
 };
 
+const noAccess = (carried: Progressing, channel: ChannelSummary): Progressing => {
+  const note = { path: channel.name, reason: NO_ACCESS_REASON, place: channel.name };
+  return { ...carried, summary: { ...carried.summary, skipped: carried.summary.skipped + 1 }, notes: { ...carried.notes, skipped: [...carried.notes.skipped, note] } };
+};
+
 // A channel whose posts Graph will not list costs itself, as a post that will not render does: named
 // in the report, with no cursor kept, so the next run reads it again, while the other channels land.
 // Graph refuses the delta of some channels outright (`Parameter 'DeltaToken' not supported`). A
 // lapsed sign-in is not such a refusal: it would fail every channel, so it ends the run.
+// A 403 is a channel the person has no access to, as a private channel they are not in: left in place,
+// not failed, and asked once more by the next run.
 const unread = (deps: SyncTeamDeps, carried: Progressing, channel: ChannelSummary, error: TeamReaderError): Result<Progressing, StepError> => {
+  if (refusedAccess(error)) return ok(noAccess(carried, channel));
   deps.logger.warn('team.channel-unread', { channel: channel.id, cause: error.kind });
   const note = { path: channel.name, reason: `its posts could not be listed: ${error.message}` };
   return ok({ ...carried, summary: { ...carried.summary, failed: carried.summary.failed + 1 }, notes: { ...carried.notes, failed: [...carried.notes.failed, note] } });
