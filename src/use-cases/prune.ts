@@ -11,6 +11,7 @@ import { planPrunes, todoPrunes } from './prune-tasks.ts';
 import { archivePrunes, pickedPrunes } from './prune-folders.ts';
 import { chatsPrunes } from './prune-chats.ts';
 import { groupPrunes } from './prune-group.ts';
+import { notebookPrunes } from './prune-notebook.ts';
 import { teamPrunes } from './prune-team.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
 import { pruneSource } from './prune-steps.ts';
@@ -48,6 +49,7 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['group', async (deps, _input, limit) => groupPrunes(deps, limit)],
   ['chats', async (deps, _input, limit) => chatsPrunes(deps, limit)],
   ['team', async (deps, _input, limit) => teamPrunes(deps, limit)],
+  ['notebook', async (deps, _input, limit) => notebookPrunes(deps, limit)],
   ['archive', async (deps) => archivePrunes(deps)],
   ['picked', async (deps) => pickedPrunes(deps)],
 ];
