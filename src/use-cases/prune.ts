@@ -11,6 +11,7 @@ import { planPrunes, todoPrunes } from './prune-tasks.ts';
 import { archivePrunes, pickedPrunes } from './prune-folders.ts';
 import { chatsPrunes } from './prune-chats.ts';
 import { groupPrunes } from './prune-group.ts';
+import { libraryPrunes } from './prune-library.ts';
 import { notebookPrunes } from './prune-notebook.ts';
 import { teamPrunes } from './prune-team.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
@@ -38,7 +39,8 @@ export type PruneDeps = TaskPruneDeps & {
 
 export type Prune = (input: PruneInput) => Promise<Result<ReadonlyArray<SourcePruned>, StepError>>;
 
-type Finder = (deps: PruneDeps, input: PruneInput, limit: string) => Promise<ReadonlyArray<SourcePrune>>;
+// `gone` is the notes of the units the sources before it delete in this run.
+type Finder = (deps: PruneDeps, input: PruneInput, limit: string, gone: ReadonlySet<string>) => Promise<ReadonlyArray<SourcePrune>>;
 
 // Each kind of source a prune knows, in the order the summary lines come.
 const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
@@ -50,6 +52,8 @@ const FINDERS: ReadonlyArray<readonly [PruneKind, Finder]> = [
   ['chats', async (deps, _input, limit) => chatsPrunes(deps, limit)],
   ['team', async (deps, _input, limit) => teamPrunes(deps, limit)],
   ['notebook', async (deps, _input, limit) => notebookPrunes(deps, limit)],
+  ['site', async (deps, _input, limit, gone) => libraryPrunes(deps, false, limit, gone)],
+  ['loop', async (deps, _input, limit, gone) => libraryPrunes(deps, true, limit, gone)],
   ['archive', async (deps) => archivePrunes(deps)],
   ['picked', async (deps) => pickedPrunes(deps)],
 ];
@@ -64,7 +68,8 @@ export const createPrune =
     const done: SourcePruned[] = [];
     for (const [kind, find] of FINDERS) {
       if (input.skip.includes(kind)) continue;
-      for (const source of await find(deps, input, limit)) {
+      const gone = new Set(done.flatMap((source) => source.lines.flatMap((line) => (line.action === 'prune' ? [line.path] : []))));
+      for (const source of await find(deps, input, limit, gone)) {
         const pruned = await pruneSource(deps, rules, source);
         if (!pruned.ok) return pruned;
         done.push(pruned.value);
