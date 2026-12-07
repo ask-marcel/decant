@@ -1,0 +1,98 @@
+# The problem file of a run
+
+This document is the contract of `kb/_runs/<stamp>/problems.jsonl`. A caller reads it to know which
+items a run could not get. For example, a caller can list the shared files that you cannot open,
+and ask their owners for access. If you add a field or a value, change this document in the same
+commit.
+
+The file has the same folder as the change file of the run. The rule of the folder name and the
+retention are in [change-file.md](change-file.md).
+
+## When decant writes the file
+
+- decant writes the file at the end of a run that left one problem or more. The run can be
+  `update`, a named run (for example `decant --mailbox`), or a sync from the picker.
+- A run that stopped with an error also writes the file. The file then has the problems of the
+  sources that ran before the run stopped.
+- A killed run writes no file.
+- A run with no problem writes no file.
+- A dry run writes no file.
+- `decant prune` and `decant get` write no problem file.
+
+At the end of the run, decant prints one line on stdout when it wrote the file. This line comes
+after the `changes:` line:
+
+```text
+problems: <absolute path of problems.jsonl>
+```
+
+Find the line by its start, `problems: `.
+
+The file and the Markdown report `_sync-report.md` give the same problems. The report is for
+persons, and its form can change. The file is for programs, and this document is its contract.
+
+## Retention
+
+The file is in `kb/_runs/<stamp>/`. Thus decant deletes it with the folder after `--keep-runs`
+days (default 7). Refer to [change-file.md](change-file.md).
+
+## The row
+
+The file has one JSON object on each line, and a line break after the last line. The rows of a
+source come in the order that the sources ran. Each row has all these fields. A field with no
+value is `null`. Two equal rows of one run go in the file one time.
+
+| Field | Type | Value |
+|---|---|---|
+| `version` | number | The version of this contract. It is `1`. A change that is not compatible increases it. |
+| `run` | text | The start time of the run, UTC ISO 8601 with milliseconds. It is the same value as the `run` field of the change file and the stamp of the folder. |
+| `source_kind` | text | `mailbox`, `calendar`, `people`, `chats`, `site`, `group`, `todo`, `team`, `notebook`, `lists` or `plan`. |
+| `source` | text | The name of the source, as the summary line and the report show it. |
+| `list` | text | Why the item is in the file. Refer to Values of `list`. |
+| `place` | text or `null` | Where the item is: the name of the chat, or the path of the thread note relative to the folder of the source. `null` when the source does not give it. |
+| `day` | text or `null` | The day of the note of a chat, `YYYY-MM-DD`. `null` for a source with no days. |
+| `item` | text | The item: the name of the file, or the line of the report when the source gives no `place`. |
+| `kind` | text | The kind of the error. Refer to Values of `kind`. |
+| `message` | text | The cause, with the same words as the report. |
+| `message_id` | text or `null` | The Graph id of the chat message or the mail that shared or linked the file. `null` when the item did not come from a message. |
+| `url` | text or `null` | The link of the file, as the message gave it. `null` when the source gave no link. |
+
+Example (one line, made-up values):
+
+```json
+{"version":1,"run":"2026-11-17T09:00:02.123Z","source_kind":"chats","source":"Chats","list":"no-access","place":"Budget review","day":"2026-11-13","item":"Budget.xlsx","kind":"accessDenied","message":"no access: you cannot open it at the source, ask its owner to share it with you","message_id":"1731488400000","url":"https://contoso.sharepoint.com/:x:/g/EaBcD"}
+```
+
+### Values of `list`
+
+| Value | Meaning |
+|---|---|
+| `failed` | decant could not get the item. The next run tries again. |
+| `given-up` | The item failed 3 times, and this run was the third time. decant does not try again until the item changes at the source. A later run does not give the row again. |
+| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. decant does not try again. Only the owner of the item can give you access. |
+
+A run gives a `failed` row for each run that fails on the item. Thus the same item can be in the
+files of 3 runs.
+
+### Values of `kind`
+
+- `accessDenied` for each `no-access` row.
+- For the other rows, the first word of the cause, when the cause starts with one word and `: `.
+  Examples: `transient` (a temporary error, such as a timeout), `permanent` (Microsoft 365 refused
+  the request), `throttled`, `write-failed` (decant could not write to the disk).
+- `unknown` when the cause does not start with one word.
+
+## Which sources fill which fields
+
+- The Teams chats fill `place` (the chat), `day`, `message_id` and `url` for a shared file.
+- The mailbox and the group inboxes fill `place` (the thread note) for an attachment and a linked
+  file. For a linked file, they also fill `message_id` and `url`.
+- The other sources fill the fields that each row has. `place`, `day`, `message_id` and `url`
+  are `null`, and `item` is the line of the report.
+
+## For a developer
+
+`src/domain/problem-row.ts` makes the rows from the lists that each source reports
+(`ReportNotes`). `src/use-cases/problem-file.ts` writes the file, and
+`src/use-cases/update-when-stale.ts` calls it at the end of the run. A source adds `place`, `day`,
+`item`, `messageId` or `url` to a `ReportEntry`. The reports do not show these fields.

@@ -4,6 +4,9 @@ This document is the contract of `kb/_runs/<stamp>/changes.jsonl`. A caller read
 each run changed. Each source that writes rows obeys this document. If you add a field or a value,
 change this document in the same commit.
 
+The items that a run could not get are in a different file in the same folder,
+`problems.jsonl`. Its contract is in [problems-file.md](problems-file.md).
+
 ## When decant writes the file
 
 - decant writes one file for each run that changed one item or more. The run can be `update`, a
