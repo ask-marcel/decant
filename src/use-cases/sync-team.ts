@@ -25,6 +25,7 @@ import {
 import type { ChannelState, PlannedPost, PostRecord, TeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { latestById, widens } from '../domain/sync-window.ts';
+import { withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -358,11 +359,16 @@ const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: Tea
   return ok(progressing);
 };
 
+// A day given by hand before the one a chosen channel was read under gets the old posts again: the mark
+// of the last prune goes, for the whole team.
+const withinReach = (state: TeamState, input: SyncTeamInput): TeamState =>
+  input.channels.some((channel) => widens(state.channels[channel.id]?.since, input.since)) ? withoutPruneMark(state) : state;
+
 export const createSyncTeam =
   (deps: SyncTeamDeps): SyncTeam =>
   async (input) => {
     if (input.channels.length === 0) return failed('sync', 'no-channel', `no channel chosen for ${input.team.name}`);
-    const loaded = await loadState(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team);
+    const loaded = withinReach(await loadState(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team), input);
     const done = await syncChannels(deps, input, { ...loaded, version: TEAM_STATE_VERSION });
     if (!done.ok) return done;
     if (input.dryRun) return ok({ id: input.team.id, source: input.team.name, summary: done.value.summary, notes: NO_NOTES });
