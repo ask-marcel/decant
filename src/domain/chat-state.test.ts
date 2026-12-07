@@ -282,3 +282,13 @@ describe('recording a chat', () => {
     expect(withChat(state({ chats: { other: record() } }), BUDGET, added).chats).toEqual({ other: record(), [BUDGET]: added });
   });
 });
+
+describe('the prune mark of the chats state', () => {
+  it('is read back with the state, and a state with no mark gives none', () => {
+    const state = { ...emptyChatsState(), prunedBefore: '2026-11-25', pruneOwed: ['kb/Chats/Jane Doe/2026-09-01.md'] };
+    const bare = parseChatsState(JSON.parse(serializeChatsState(emptyChatsState())));
+
+    expect(parseChatsState(JSON.parse(serializeChatsState(state)))).toEqual({ ok: true, value: state });
+    expect(bare.ok && [bare.value.prunedBefore, bare.value.pruneOwed]).toStrictEqual([undefined, undefined]);
+  });
+});

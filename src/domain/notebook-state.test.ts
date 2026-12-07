@@ -161,3 +161,13 @@ describe('writing one notebook page as a document', () => {
     expect(written.endsWith('# Empty\n')).toBe(true);
   });
 });
+
+describe('the prune mark of a notebook state', () => {
+  it('is read back with the state, and a state with no mark gives none', () => {
+    const state = { ...emptyNotebookState(NOTEBOOK), prunedBefore: '2026-11-25', pruneOwed: ['kb/OneNote/Northwind Leadership Notebook/page.md'] };
+    const bare = parseNotebookState(JSON.parse(serializeNotebookState(emptyNotebookState(NOTEBOOK))));
+
+    expect(parseNotebookState(JSON.parse(serializeNotebookState(state)))).toEqual({ ok: true, value: state });
+    expect(bare.ok && [bare.value.prunedBefore, bare.value.pruneOwed]).toStrictEqual([undefined, undefined]);
+  });
+});

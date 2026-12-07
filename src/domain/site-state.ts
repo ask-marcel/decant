@@ -1,4 +1,6 @@
 import type { Folders } from './drive-folders.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import type { RetryEntry, RetryLedger } from './retry-policy.ts';
@@ -33,7 +35,7 @@ export type SiteState = {
   readonly source: { readonly kind: 'site' } & SiteRef;
   readonly lastRun: string;
   readonly drives: Readonly<Record<string, DriveState>>;
-};
+} & PruneMark;
 
 export type SiteStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -116,6 +118,7 @@ export const parseSiteState = (raw: unknown): Result<SiteState, SiteStateError> 
     source: { kind: 'site', ...source.value },
     lastRun: readString(raw, 'lastRun') ?? '',
     drives: parseDrives(raw['drives']),
+    ...pruneMarkOf(raw),
   });
 };
 

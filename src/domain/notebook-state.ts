@@ -2,6 +2,8 @@ import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
 import type { Notebook, NotebookPage, NotebookSection } from './onenote.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isBefore } from './sync-window.ts';
@@ -32,7 +34,7 @@ export type NotebookState = {
   readonly retry?: Attempts;
   // True once the notes written before decant kept the ids of their page have them.
   readonly idsStamped?: boolean;
-};
+} & PruneMark;
 
 export type NotebookStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -92,6 +94,7 @@ export const parseNotebookState = (raw: unknown): Result<NotebookState, Notebook
     pages: pagesOf(raw['pages']),
     retry: parseAttempts(raw['retry']),
     ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
+    ...pruneMarkOf(raw),
   });
 };
 

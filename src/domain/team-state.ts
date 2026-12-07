@@ -4,6 +4,8 @@ import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
 import { datedRoot } from './output-paths.ts';
+import { pruneMarkOf } from './prune-mark.ts';
+import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isBefore } from './sync-window.ts';
@@ -58,7 +60,7 @@ export type TeamState = {
   readonly channels: Readonly<Record<string, ChannelState>>;
   // The posts that would not render, by post id, three runs at most on the same version.
   readonly retry?: Attempts;
-};
+} & PruneMark;
 
 export type TeamStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -111,6 +113,7 @@ export const parseTeamState = (raw: unknown): Result<TeamState, TeamStateError> 
     lastRun: readString(raw, 'lastRun') ?? '',
     channels: recordsOf(raw['channels'], channelOf),
     retry: parseAttempts(raw['retry']),
+    ...pruneMarkOf(raw),
   });
 };
 

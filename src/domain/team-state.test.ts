@@ -164,3 +164,13 @@ describe('deciding where each post about to be written goes', () => {
     expect(planPostFiles('kb/Teams/T/General', [post('a', '2026-09-08T16:20:11Z', { subject: 'Venue' })], held, CHANNEL)[0]?.file).toBe('kb/Teams/T/General/2026-09-08/Venue.md');
   });
 });
+
+describe('the prune mark of a team state', () => {
+  it('is read back with the state, and a state with no mark gives none', () => {
+    const state = { ...emptyTeamState('t1', 'Northwind'), prunedBefore: '2026-11-25', pruneOwed: ['kb/Teams/Northwind/General/post.md'] };
+    const bare = parseTeamState(JSON.parse(serializeTeamState(emptyTeamState('t1', 'Northwind'))));
+
+    expect(parseTeamState(JSON.parse(serializeTeamState(state)))).toEqual({ ok: true, value: state });
+    expect(bare.ok && [bare.value.prunedBefore, bare.value.pruneOwed]).toStrictEqual([undefined, undefined]);
+  });
+});
