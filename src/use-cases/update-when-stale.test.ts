@@ -19,6 +19,7 @@ const NOW = '2026-11-12T07:00:00.000Z';
 const UPDATE: UpdateInput = { command: 'update', driveIds: [], maxBytes: 1, concurrency: 4, dryRun: false };
 const run = (failed: number): SourceRun => ({
   id: 'mailbox',
+  kind: 'mailbox',
   source: 'Mailbox',
   summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed, queued: 0 },
   notes: { skipped: [], failed: [], givenUp: [], archived: [] },

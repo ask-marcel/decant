@@ -363,6 +363,7 @@ const passedOver = async (deps: RunSyncDeps, source: Failing, step: Step): Promi
 
 const failedRun = (source: Failing, name: string, error: StepError): SourceRun => ({
   id: sourceKey(source),
+  kind: source.kind,
   source: name,
   summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
   notes: { skipped: [], failed: [{ path: name, reason: `failed at ${error.step}: ${error.message}` }], givenUp: [], archived: [] },

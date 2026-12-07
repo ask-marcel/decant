@@ -114,6 +114,12 @@ const notesWritten = (files: FilesFake): ReadonlyArray<string> =>
 const writtenSince = (files: FilesFake, mark: number): ReadonlyArray<string> => files.writeLog.slice(mark);
 
 describe('syncing the Teams chats', () => {
+  it('the run names its kind of source, chats, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'chats' });
+  });
+
   it('a first run writes one note for each chat and day, a page for each chat, a page for all of them, and the state', async () => {
     const { ok, summary, notes, files, logger, progress } = await run();
 

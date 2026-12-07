@@ -281,5 +281,5 @@ export const createSyncChats =
     const after = progressing.state.retry;
     const notes = withGaveUp({ ...progressing.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
     await writeReport(deps, input, chatsRoot(deps.kbRoot), CHATS_SOURCE.name, progressing.summary, notes);
-    return ok({ id: CHATS_SOURCE.id, source: CHATS_SOURCE.name, summary: progressing.summary, notes });
+    return ok({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary: progressing.summary, notes });
   };
