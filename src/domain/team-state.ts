@@ -4,7 +4,7 @@ import { CATEGORY_FOLDER } from './kb-category.ts';
 import { freePath, safeRelPath, safeSegment } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
 import { datedRoot } from './output-paths.ts';
-import { pruneMarkOf } from './prune-mark.ts';
+import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
@@ -152,7 +152,8 @@ export type ChannelWork = { readonly write: ReadonlyArray<ChannelPost>; readonly
 // What a channel's delta page owes. A deleted post is put aside if it was ever written and is
 // nothing otherwise; a post the ledger holds at the same `lastModified` is skipped, which is what
 // makes re-reading a delta after a stopped run cost nothing; the rest is written, oldest change
-// first so a stopped run leaves a prefix. A post last changed before the day is left out.
+// first so a stopped run leaves a prefix. A post last changed before the day is left out, and so is a
+// post that a prune deleted and that nothing changed since.
 export const channelWork = (state: TeamState, channelId: string, posts: ReadonlyArray<ChannelPost>, since?: string): ChannelWork => {
   const known = state.channels[channelId]?.posts ?? {};
   const archive = posts.flatMap((post) => {
@@ -161,7 +162,12 @@ export const channelWork = (state: TeamState, channelId: string, posts: Readonly
   });
   const write = posts
     .filter(
-      (post) => !post.deleted && known[post.id]?.lastModified !== post.lastModified && !isBefore(post.lastModified, since) && !isGivenUp(state.retry?.[post.id], post.lastModified)
+      (post) =>
+        !post.deleted &&
+        known[post.id]?.lastModified !== post.lastModified &&
+        !isBefore(post.lastModified, since) &&
+        !isGivenUp(state.retry?.[post.id], post.lastModified) &&
+        !(known[post.id] === undefined && prunedAway(state.prunedBefore, post.lastModified, false))
     )
     .sort((left, right) => compareText(left.lastModified, right.lastModified));
   return { write, archive };
