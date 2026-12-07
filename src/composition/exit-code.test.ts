@@ -5,6 +5,7 @@ import { exitCodeOf, exitCodeOfGet } from './exit-code.ts';
 
 const source = (failed: number): SourceRun => ({
   id: 'site!contoso',
+  kind: 'site',
   source: 'Espace Contoso',
   summary: { converted: 4, moved: 0, archived: 0, skipped: 0, failed, queued: 0 },
   notes: { skipped: [], failed: [], givenUp: [], archived: [] },

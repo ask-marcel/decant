@@ -15,6 +15,7 @@ const COUNTS = { converted: 4, moved: 0, archived: 0, skipped: 1, failed: 1, que
 
 const contoso: SourceRun = {
   id: 'site!contoso',
+  kind: 'site',
   source: 'Espace Contoso',
   summary: COUNTS,
   notes: { ...NOTHING, failed: [{ path: 'Projets/Findings.xlsx', reason: 'read-failed: the source timed out' }] },
@@ -94,7 +95,7 @@ describe('one file naming what a whole run left behind', () => {
   // A site's lists run under a key of their own, `lists:<site id>`, beside the libraries of the same
   // site: the tail tells the two apart by that key.
   it('the lists of a site that ran are not named as not rechecked, and the libraries of the site that ran do not hide its lists', async () => {
-    const lists: SourceRun = { ...contoso, id: 'lists:site!contoso', source: 'Espace Contoso (lists)' };
+    const lists: SourceRun = { ...contoso, id: 'lists:site!contoso', kind: 'lists', source: 'Espace Contoso (lists)' };
     const listsRan = await write([lists], { known: [synced({ kind: 'lists', id: 'site!contoso', name: 'Espace Contoso' })] });
     const librariesRan = await write([contoso], { known: [synced({ kind: 'lists', id: 'site!contoso', name: 'Espace Contoso', lastRun: '2026-08-01T09:00:00Z' })] });
 

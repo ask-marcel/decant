@@ -21,6 +21,7 @@ const SYNCED: Change = { sourceKind: 'mailbox', source: 'Mailbox', key: 'new-thr
 const PRUNED: Change = { sourceKind: 'mailbox', source: 'Mailbox', key: 'old-thread', kind: 'pruned', what: [], who: 'unknown' };
 const MAILBOX: SourceRun = {
   id: 'mailbox',
+  kind: 'mailbox',
   source: 'Mailbox',
   summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 },
   notes: { skipped: [], failed: [], givenUp: [], archived: [] },

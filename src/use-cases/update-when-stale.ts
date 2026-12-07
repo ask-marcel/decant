@@ -122,6 +122,7 @@ const withPrune = (ran: ReadonlyArray<SourceRun>, outcome: PruneOutcome | undefi
 
 const pruneRun = (stuck: number): SourceRun => ({
   id: 'prune',
+  kind: 'prune',
   source: 'prune',
   summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: stuck, queued: 0 },
   notes: { skipped: [], failed: [], givenUp: [], archived: [] },
