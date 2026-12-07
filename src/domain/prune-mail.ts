@@ -4,6 +4,7 @@ import { filesOf, storesWithout, withoutThread } from './mail-state.ts';
 import type { MessageRecord } from './message-record.ts';
 import { keepKey } from './prune-rule.ts';
 import type { UnitFacts } from './prune-rule.ts';
+import { knownIds } from './well-known-folders.ts';
 
 // One unit a prune can delete: what decides it, the note a reader knows it by (relative to the
 // knowledge base), every file it holds, the row a prune writes for it, and what its age moment is.
@@ -17,10 +18,12 @@ const sameName = (left: string, right: string): boolean => left.toLowerCase() ==
 const keepFolderOf = (messages: ReadonlyArray<MessageRecord>, keepFolders: ReadonlyArray<string>): string | undefined =>
   keepFolders.find((folder) => messages.some((message) => sameName(message.folder, folder)));
 
-// Why a thread is live: an open follow-up flag, an unsent draft, a message in a keep folder.
-const liveReason = (messages: ReadonlyArray<MessageRecord>, keepFolders: ReadonlyArray<string>): string | undefined => {
+// Why a thread is live: an open follow-up flag, an unsent draft, a message in a keep folder. A draft in
+// the trash or the junk folder (`binned`, by id) was put away, so it does not keep the thread. A draft
+// whose folder decant does not know as one of those keeps it.
+const liveReason = (messages: ReadonlyArray<MessageRecord>, keepFolders: ReadonlyArray<string>, binned: ReadonlySet<string>): string | undefined => {
   if (messages.some((message) => message.flag === OPEN_FLAG)) return 'open follow-up flag';
-  if (messages.some((message) => message.draft)) return 'unsent draft';
+  if (messages.some((message) => message.draft && !binned.has(message.folderId))) return 'unsent draft';
   const folder = keepFolderOf(messages, keepFolders);
   return folder === undefined ? undefined : `in keep folder ${folder}`;
 };
@@ -31,7 +34,7 @@ const factsOf = (state: MailboxState, threadId: string, record: ThreadRecord, ke
   const key = keepKey('mailbox', 'Mailbox', threadId);
   if (record.messages === undefined || state.pending.includes(threadId)) return { key, unknown: 'state not known' };
   const age = record.lastMessage.length > 0 ? { age: record.lastMessage, activity: record.lastMessage } : {};
-  return { key, ...age, live: liveReason(record.messages, keepFolders) };
+  return { key, ...age, live: liveReason(record.messages, keepFolders, knownIds(state.wellKnown)) };
 };
 
 // The row of a pruned thread: the note before the delete, and no time, since no change at the source

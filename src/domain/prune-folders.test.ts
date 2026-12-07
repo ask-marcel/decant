@@ -51,3 +51,16 @@ describe('the items of Picked', () => {
     ]);
   });
 });
+
+describe('the items of Picked/Local', () => {
+  const at = (path: string, modified = '2026-09-01T09:00:00Z'): { readonly path: string; readonly modified: string } => ({ path, modified });
+
+  it('a local file is a unit with its note and its copies, aged by the latest time one of them was written', () => {
+    const units = pickedUnits('kb', [], [at('kb/Picked/Local/Plan.docx.md'), at('kb/Picked/Local/Plan.docx'), at('kb/Picked/Local/Offer.pdf.md', '2026-12-05T09:00:00Z')]);
+
+    expect(units.map((unit) => [unit.row.key, unit.note, unit.files, unit.facts.age])).toEqual([
+      ['Local/Plan.docx.md', 'Picked/Local/Plan.docx.md', ['kb/Picked/Local/Plan.docx.md', 'kb/Picked/Local/Plan.docx'], '2026-09-01T09:00:00Z'],
+      ['Local/Offer.pdf.md', 'Picked/Local/Offer.pdf.md', ['kb/Picked/Local/Offer.pdf.md'], '2026-12-05T09:00:00Z'],
+    ]);
+  });
+});
