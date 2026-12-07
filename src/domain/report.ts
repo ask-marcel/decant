@@ -4,6 +4,13 @@ import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 export type ReportEntry = {
   readonly path: string;
   readonly reason: string;
+  // For the problem file of the run only: no report shows these. Where the item is (the chat, or the
+  // thread note), the day of a chat, the item by itself, the message that shared it, and its link.
+  readonly place?: string;
+  readonly day?: string;
+  readonly item?: string;
+  readonly messageId?: string;
+  readonly url?: string;
 };
 
 // What one source left behind. Named here rather than beside the use-case that fills it, so both the

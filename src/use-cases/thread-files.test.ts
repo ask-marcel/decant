@@ -123,7 +123,9 @@ describe('keeping what a conversation carried', () => {
   it('an attachment whose bytes cannot be fetched is counted as failed, and the thread still lands', async () => {
     const { outcome, files } = await run({ reader: { ...withAttachment, failCalls: { attachmentBytes: { kind: 'transient', message: 'timeout' } } } });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: Contrat.docx`, reason: 'transient: timeout' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      { path: `${THREAD_RELATIVE}: Contrat.docx`, reason: 'transient: timeout', place: THREAD_RELATIVE, item: 'Contrat.docx' },
+    ]);
     expect(files.written.has(THREAD_FILE)).toBe(true);
   });
 
@@ -234,7 +236,9 @@ describe('keeping what a conversation carried', () => {
   it('a message whose attachment list cannot be read names the message and the reason', async () => {
     const { outcome, files } = await run({ reader: { ...withAttachment, failAttachmentList: { kind: 'transient', message: 'timeout' } } });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: message m1`, reason: 'could not list what it carried: timeout' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      { path: `${THREAD_RELATIVE}: message m1`, reason: 'could not list what it carried: timeout', place: THREAD_RELATIVE, item: 'message m1' },
+    ]);
     expect(files.written.has(THREAD_FILE)).toBe(true);
   });
 
@@ -242,14 +246,18 @@ describe('keeping what a conversation carried', () => {
     const reader = { ...withAttachment, attachments: { m1: [{ id: 'att1', name: 'Demo.mp4', contentType: 'video/mp4', size: 10, isInline: false }] } };
     const { outcome } = await run({ reader });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Demo.mp4`, reason: 'a .mp4 file, which this tool does not read' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      { path: `${THREAD_RELATIVE}: Demo.mp4`, reason: 'a .mp4 file, which this tool does not read', place: THREAD_RELATIVE, item: 'Demo.mp4' },
+    ]);
   });
 
   it('an attachment above the size cap says so, with the cap it exceeded', async () => {
     const reader = { ...withAttachment, attachments: { m1: [{ id: 'att1', name: 'Enorme.docx', contentType: 'application/vnd', size: 60 * 1024 * 1024, isInline: false }] } };
     const { outcome } = await run({ reader });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Enorme.docx`, reason: 'larger than the 50 MB cap' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      { path: `${THREAD_RELATIVE}: Enorme.docx`, reason: 'larger than the 50 MB cap', place: THREAD_RELATIVE, item: 'Enorme.docx' },
+    ]);
   });
 
   it('an attachment locked with a password is left out rather than counted as a failure', async () => {
@@ -257,7 +265,7 @@ describe('keeping what a conversation carried', () => {
     const { outcome } = await run({ reader });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
-      { path: `${THREAD_RELATIVE}: Contrat.docx`, reason: 'locked with a password, so nothing could be read from it' },
+      { path: `${THREAD_RELATIVE}: Contrat.docx`, reason: 'locked with a password, so nothing could be read from it', place: THREAD_RELATIVE, item: 'Contrat.docx' },
     ]);
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toStrictEqual([]);
   });
@@ -604,7 +612,7 @@ describe('the names a thread already gave its files', () => {
     expect(twice.files.written.has(`${second}.md`)).toBe(false);
     expect(thread?.record.files).toEqual(recordOf(once.outcome)?.files);
     expect(thread?.record.names).toEqual(recordOf(once.outcome)?.names);
-    expect(thread?.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: Budget.xlsx`, reason: 'throttled: slow down' }]);
+    expect(thread?.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: Budget.xlsx`, reason: 'throttled: slow down', place: THREAD_RELATIVE, item: 'Budget.xlsx' }]);
   });
 
   // The same for a file that left only a card, or whose content another thread recorded first: what

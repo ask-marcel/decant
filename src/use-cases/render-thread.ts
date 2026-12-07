@@ -321,7 +321,8 @@ const writeThread = async (
   if (!written.ok) return err({ kind: 'permanent', message: written.error.message });
   // Named with the conversation they arrived in: two threads can each carry an `image002.wmz`, and
   // a report listing the bare name twice tells the reader nothing about which is which.
-  const inThread = (entries: ReadonlyArray<ReportEntry>): ReadonlyArray<ReportEntry> => entries.map((entry) => ({ ...entry, path: `${relative}: ${entry.path}` }));
+  const inThread = (entries: ReadonlyArray<ReportEntry>): ReadonlyArray<ReportEntry> =>
+    entries.map((entry) => ({ ...entry, path: `${relative}: ${entry.path}`, place: relative, item: entry.path }));
   return ok({
     kind: 'rendered',
     thread: {
