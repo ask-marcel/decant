@@ -61,8 +61,9 @@ export const mailUnits = (state: MailboxState, root: string, keepFolders: Readon
     ageLabel: 'last message',
   }));
 
-// The pictures shown in the bodies of the pruned threads that no thread left in the state shows.
-export const unusedPictures = (left: MailboxState, pruned: ReadonlyArray<ThreadRecord>): ReadonlyArray<string> => {
+// The pictures shown in the bodies of the pruned threads that no thread left in the state shows: the
+// mailbox and a group inbox each keep their pictures in one `_inline` folder.
+export const unusedPictures = (left: Pick<MailboxState, 'threads'>, pruned: ReadonlyArray<ThreadRecord>): ReadonlyArray<string> => {
   const used = new Set(Object.values(left.threads).flatMap((record) => record.inlineImages));
   return [...new Set(pruned.flatMap((record) => record.inlineImages))].filter((path) => !used.has(path));
 };

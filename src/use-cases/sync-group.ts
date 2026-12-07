@@ -28,6 +28,7 @@ import { sourceLabel } from '../domain/sync-state.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
+import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import { inOrder, inPool } from './in-pool.ts';
@@ -112,8 +113,12 @@ const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, si
   const watermark = watermarkOf(state);
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
-  return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || inReach(thread))].reverse();
+  return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || (inReach(thread) && !prunedBefore(state, thread)))].reverse();
 };
+
+// A thread that a prune deleted, with no post since: the whole listing comes at each run, and with no
+// thread left in the state the watermark is empty, so without this the pruned threads come back.
+const prunedBefore = (state: GroupState, thread: GroupThread): boolean => state.threads[thread.id] === undefined && prunedAway(state.prunedBefore, thread.lastDelivered, false);
 
 const unfiled = (state: GroupState, threadId: string): boolean => state.threads[threadId] === undefined && state.retry[threadId] === undefined;
 
@@ -388,11 +393,15 @@ const render = async (
   return ok({ id: input.group.id, source: labelOf(input), summary, notes: reported });
 };
 
+// A day given by hand before the one the threads were filed under gets the old threads again: the mark
+// of the last prune goes.
+const withinReach = (state: GroupState, since: string | undefined): GroupState => (widens(state.since, since) ? withoutPruneMark(state) : state);
+
 export const createSyncGroup =
   (deps: SyncGroupDeps): SyncGroup =>
   async (input) => {
     const root = groupRoot(deps.kbRoot, input.group.name);
-    const state = await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group);
+    const state = withinReach(await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group), input.since);
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return failed('listThreads', listed.error.kind, listed.error.message);
     const fresh = freshThreads(listed.value, state, input.since);
