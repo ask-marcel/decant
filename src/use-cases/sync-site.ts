@@ -36,6 +36,7 @@ import type { FrontMatterField } from '../domain/front-matter.ts';
 import { forgetSwept, givenUp, nextFailure } from '../domain/retry-policy.ts';
 import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
+import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ArchiveCut, ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
 import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason } from '../domain/report.ts';
@@ -197,13 +198,18 @@ const unread = (
   return ok({ summary: { ...EMPTY, failed: 1 }, notes: { failed: [{ path: drive.name, reason: `its documents could not be listed: ${error.message}` }] } });
 };
 
+// A run that reaches further back than the cursor of one of its libraries reads it whole and gets the old
+// files again: the mark of the prune goes.
+const reachedBack = (state: SiteState, input: SyncSiteInput): SiteState =>
+  input.drives.some((drive) => widens(state.drives[drive.id]?.since, input.since)) ? withoutPruneMark(state) : state;
+
 export const createSyncSite =
   (deps: SyncSiteDeps): SyncSite =>
   async (rawInput) => {
     const resolved = await resolveSite(deps, rawInput.site);
     const input: ResolvedInput = { ...rawInput, segment: resolved.segment, own: await loadOwnAddresses(deps.files, deps.kbRoot) };
     const statePath = `${siteRoot(deps.kbRoot, resolved.segment)}/${STATE_FILE_NAME}`;
-    let state = resolved.state;
+    let state = reachedBack(resolved.state, input);
     let summary = EMPTY;
     let notes = NO_NOTES;
     for (const drive of input.drives) {
@@ -383,7 +389,7 @@ const queueWork = async (deps: SyncSiteDeps, input: SyncSiteInput, drive: DriveS
     name: drive.name,
     deltaLink: swept.value.deltaLink,
     since: input.since,
-    pending: buildWorklist(items, known.items, known.retry, input.since),
+    pending: buildWorklist(items, known.items, known.retry, input.since, state.prunedBefore),
     retry: forgetSwept(known.retry, items),
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
