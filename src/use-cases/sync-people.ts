@@ -38,6 +38,9 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'people' as const;
+
 export const PEOPLE_STATE_FILE = '.sync-state.json';
 
 export const ORG_CHART_FILE = '_org-chart.md';
@@ -301,7 +304,7 @@ const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: Peop
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
   await writeReport(deps, input, peopleRoot(deps.kbRoot), PEOPLE_NAME, done.summary, notes);
-  return ok({ id: PEOPLE_ID, source: PEOPLE_NAME, summary: done.summary, notes });
+  return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: done.summary, notes });
 };
 
 export const createSyncPeople =
@@ -321,7 +324,7 @@ export const createSyncPeople =
       directory,
       read.unread.map((entry) => entry.id)
     );
-    if (input.dryRun) return ok({ id: PEOPLE_ID, source: PEOPLE_NAME, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
     const planned = planPersonFiles(peopleRoot(deps.kbRoot), work.write, state, deps.pathBudget);
     const fileOf = filesOf(planned, directory, state, kept);
     // Every profile is read on every run, since the rosters are read whole: one Graph will not hand

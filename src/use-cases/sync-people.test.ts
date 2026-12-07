@@ -98,6 +98,12 @@ const fingerprintOf = (id: string, people: ReadonlyArray<Person>, teams: Record<
   assembleDirectory(people, teams).find((entry) => entry.person.id === id)?.fingerprint ?? '';
 
 describe('syncing the people directory', () => {
+  it('the run names its kind of source, people, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'people' });
+  });
+
   it('a first run reads every Team roster, one profile per person, and writes a page per colleague and the org chart', async () => {
     const done = await run();
 

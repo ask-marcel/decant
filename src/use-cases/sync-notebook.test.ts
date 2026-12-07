@@ -67,6 +67,12 @@ const stateOf = (files: FilesFake): { lastRun: string; pages: Record<string, { f
   JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
 describe('syncing a OneNote notebook', () => {
+  it('the run names its kind of source, notebook, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'notebook' });
+  });
+
   it('a first run walks every section, writes every page under its section and group, and remembers what it wrote', async () => {
     const done = await run();
 

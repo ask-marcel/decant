@@ -28,6 +28,9 @@ import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'todo' as const;
+
 export const TODO_STATE_FILE = '.sync-state.json';
 
 export type SyncTodoDeps = {
@@ -251,7 +254,7 @@ const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, sta
   await writeIndex(deps, input, roots, tasks, done.state);
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
   await writeReport(deps, input, roots.root, input.list.name, done.summary, notes);
-  return ok({ id: input.list.id, source: input.list.name, summary: done.summary, notes });
+  return ok({ id: input.list.id, kind: KIND, source: input.list.name, summary: done.summary, notes });
 };
 
 // To Do is read whole each run, so a task a prune deleted is listed again each run: one the state does
@@ -272,7 +275,7 @@ export const createSyncTodo =
     const tasks = listed.value.filter((task) => !pruned(loaded, task));
     if (input.dryRun) {
       const work = todoWorklist(roots.root, loaded, tasks, deps.pathBudget);
-      return ok({ id: input.list.id, source: input.list.name, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
+      return ok({ id: input.list.id, kind: KIND, source: input.list.name, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
     }
     return sweep(deps, input, roots, { ...loaded, version: TODO_STATE_VERSION }, tasks);
   };

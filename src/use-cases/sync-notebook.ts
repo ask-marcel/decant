@@ -36,6 +36,9 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'notebook' as const;
+
 export const NOTEBOOK_STATE_FILE = '.sync-state.json';
 
 export type SyncNotebookDeps = {
@@ -285,7 +288,7 @@ export const createSyncNotebook =
     const work = notebookWorklist({ ...state, version: NOTEBOOK_STATE_VERSION }, listing.pages, listing.unreadSections, input.since);
     const planned = pagesToWrite(roots.root, state, listing.pages, work.write, deps.pathBudget);
     deps.logger.info('notebook.listed', { notebook: input.notebook.id, sections: sections.value.length, pages: listing.pages.length, changed: planned.length });
-    if (input.dryRun) return ok({ id: input.notebook.id, source: input.notebook.name, summary: { ...EMPTY, queued: planned.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: { ...EMPTY, queued: planned.length }, notes: NO_NOTES });
     deps.progress.start(planned.length, input.notebook.name);
     // A section whose pages cannot be listed is asked for on every run: named as a failure for three
     // runs, then given up on.
@@ -304,5 +307,5 @@ export const createSyncNotebook =
     if (!saved.ok) return saved;
     const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(state.retry, done.state.retry));
     await writeReport(deps, input, roots.root, input.notebook.name, done.summary, notes);
-    return ok({ id: input.notebook.id, source: input.notebook.name, summary: done.summary, notes });
+    return ok({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: done.summary, notes });
   };

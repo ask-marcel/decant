@@ -58,6 +58,7 @@ const run = async (
   seeds: { reader?: PlanReaderSeed; files?: FilesFakeSeed; dryRun?: boolean; concurrency?: number } = {}
 ): Promise<{
   id: string;
+  kind?: string;
   summary: RunSummary;
   source: string;
   notes: RunNotes;
@@ -121,7 +122,7 @@ describe('syncing a Planner plan', () => {
     const done = await run();
 
     expect(done.summary).toMatchObject({ converted: 2, failed: 0, archived: 0 });
-    expect({ id: done.id, source: done.source }).toEqual({ id: 'plan-1', source: 'Offsite 2026' });
+    expect({ id: done.id, kind: done.kind, source: done.source }).toEqual({ id: 'plan-1', kind: 'plan', source: 'Offsite 2026' });
     expect(done.reader.calls.filter((call) => call.startsWith('name:')).toSorted((left, right) => left.localeCompare(right))).toEqual(['name:u-jane', 'name:u-sam']);
     expect(new Set(done.files.written.keys())).toEqual(new Set([STATE_PATH, BOARD_PATH, `${ROOT}/To do/Book the venue.md`, `${ROOT}/Done/Pick a date.md`]));
     expect(done.files.written.get(`${ROOT}/To do/Book the venue.md`)).toContain('assigned_to:\n  - Jane Doe\n  - Sam Lee\n');
