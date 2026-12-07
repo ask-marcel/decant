@@ -3,6 +3,7 @@ import { goneItem, sameVersion } from './drive-item.ts';
 import type { DriveItem } from './drive-item.ts';
 import type { RetryLedger } from './retry-policy.ts';
 import { forgetSwept, givenUp } from './retry-policy.ts';
+import { prunedAway } from './prune-mark.ts';
 import { isBefore } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
 
@@ -30,11 +31,12 @@ const passedOver = (item: DriveItem): boolean => item.kind === 'folder' || exten
 // A file never filed that was last edited before the day is left out. One already filed is followed
 // whatever its date, through a move or an edit, since leaving it would leave its documents stale. A
 // file renamed or moved is converted again at its new place: its files say where it is, in the front
-// matter and in the links to its pictures, and files only moved went on naming the place it left.
-const workFor = (item: DriveItem, known: ManifestEntry | undefined, since: string | undefined): WorkItem | undefined => {
+// matter and in the links to its pictures, and files only moved went on naming the place it left. A
+// file never filed that a prune deleted (`mark`, its limit day) is left out until a change after it.
+const workFor = (item: DriveItem, known: ManifestEntry | undefined, since: string | undefined, mark: string | undefined): WorkItem | undefined => {
   if (item.kind === 'deleted') return known === undefined ? undefined : { kind: 'archive', itemId: item.id, outputs: known.outputs };
   if (passedOver(item)) return undefined;
-  if (known === undefined) return isBefore(item.lastModified, since) ? undefined : { kind: 'convert', item };
+  if (known === undefined) return isBefore(item.lastModified, since) || prunedAway(mark, item.lastModified, false) ? undefined : { kind: 'convert', item };
   return sameVersion(item, { cTag: known.cTag, lastModified: known.modified }) && known.path === item.path ? undefined : { kind: 'convert', item };
 };
 
@@ -58,11 +60,11 @@ const sortKey = (work: WorkItem): string => (work.kind === 'archive' ? ` ${work.
 // Oldest change first, so a run stopped halfway resumes exactly where it left off, with the id as
 // tie-break so two documents saved in the same second keep a stable order between runs. What failed
 // last time is queued alongside, sorted by the same key: a retry is ordinary work, not a tail.
-export const buildWorklist = (items: ReadonlyArray<DriveItem>, manifest: Manifest, retry: RetryLedger = {}, since?: string): ReadonlyArray<WorkItem> => {
+export const buildWorklist = (items: ReadonlyArray<DriveItem>, manifest: Manifest, retry: RetryLedger = {}, since?: string, mark?: string): ReadonlyArray<WorkItem> => {
   const owed = forgetSwept(retry, items);
   const swept = items
     .filter((item) => owed[item.id] === undefined)
-    .map((item) => workFor(item, manifest[item.id], since))
+    .map((item) => workFor(item, manifest[item.id], since, mark))
     .filter((work): work is WorkItem => work !== undefined);
   return [...swept, ...retriedWork(owed, items)].sort((left, right) => compareText(sortKey(left), sortKey(right)));
 };
