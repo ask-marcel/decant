@@ -368,6 +368,22 @@ describe('when something goes wrong with a chat', () => {
     expect(stateOf(first.files).retry).toBeUndefined();
   });
 
+  it('a chat whose messages Teams refuses with 403 is named as no access, not failed, with the chat as its place, and is asked again on the next run', async () => {
+    const refused = { ...TWO_CHATS, failMessagesOf: { [BUDGET_ID]: { kind: 'permanent' as const, status: 403, message: 'Forbidden' } } };
+    const first = await run({ reader: refused });
+
+    expect(first.summary).toEqual({ ...NOTHING.summary, converted: 1, skipped: 1 });
+    expect(first.notes.failed).toStrictEqual([]);
+    expect(first.notes.skipped).toEqual([{ path: 'Budget review', reason: NO_ACCESS_REASON, place: 'Budget review' }]);
+    expect(stateOf(first.files).chats[BUDGET_ID]).toBeUndefined();
+    expect(stateOf(first.files).retry).toBeUndefined();
+
+    const second = await run({ onto: first.files, reader: refused });
+
+    expect(second.reader.calls).toContain(`messages:${BUDGET_ID}`);
+    expect(second.notes.skipped).toEqual(first.notes.skipped);
+  });
+
   it('the chats that cannot be listed end the run of this source with what the source said', async () => {
     const { ok, error, files } = await run({ reader: { failChats: { kind: 'permanent', message: 'Teams did not accept the sign-in for chats' } } });
 

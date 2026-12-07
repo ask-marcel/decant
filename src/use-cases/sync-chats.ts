@@ -23,7 +23,7 @@ import type { ChatRead, ChatRecord, ChatsState, DayRecord, Follow } from '../dom
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { withGaveUp } from '../domain/report.ts';
+import { NO_ACCESS_REASON, withGaveUp } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
@@ -33,12 +33,13 @@ import { widens } from '../domain/sync-window.ts';
 import { writeDay } from './chat-day.ts';
 import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
-import type { ChatReader } from './ports/chat-reader.ts';
+import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
 import { letGo, setAside } from './put-aside.ts';
+import { refusedAccess } from './thread-links.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 
@@ -141,14 +142,22 @@ const archiveDay = async (deps: SyncChatsDeps, place: DayPlace, day: string, fil
   };
 };
 
+const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: [], changes: [] };
+
+// A chat whose messages Teams will not give is left as it was. Refused with 403, it is one the person
+// has no access to: left in place, and asked once more by the next run, at the cost of one call.
+// Any other cause is a failure, tried again by the next run.
+const unreadChat = (deps: SyncChatsDeps, place: DayPlace, error: ChatReaderError): ChatDone => {
+  if (refusedAccess(error)) return { ...NOTHING_DONE, skipped: [{ path: place.name, reason: NO_ACCESS_REASON, place: place.name }] };
+  deps.logger.warn('chat.unread', { chat: place.chatId, cause: error.kind });
+  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `its messages could not be read: ${error.message}` }] };
+};
+
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
   const place = placeOf(deps, input, read);
   deps.progress.begin(place.name);
   const messages = await deps.reader.messages(read.chat.id, read.from);
-  if (!messages.ok) {
-    deps.logger.warn('chat.unread', { chat: read.chat.id, cause: messages.error.kind });
-    return { written: 0, failed: [{ path: place.name, reason: `its messages could not be read: ${messages.error.message}` }], skipped: [], archived: [], changes: [] };
-  }
+  if (!messages.ok) return unreadChat(deps, place, messages.error);
   const before = state.chats[read.chat.id];
   const work = dayWork(before, read.from, byDay(messages.value, deps.timezone), state.prunedBefore);
   let record = chatRecord(read, before, input.since);

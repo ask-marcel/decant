@@ -15,6 +15,7 @@ import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary } from './sync-site.ts';
 import { createSyncTeam } from './sync-team.ts';
 import { err } from '../domain/result.ts';
+import { NO_ACCESS_REASON } from '../domain/report.ts';
 
 const TEAM = { id: 'team-1', name: 'Northwind Leadership' };
 const GENERAL = { id: '19:gen@thread.tacv2', name: 'General' };
@@ -380,6 +381,32 @@ describe('syncing the channels of a Microsoft Team', () => {
     const saved = JSON.parse(files.written.get(STATE_PATH) ?? '{}');
     expect(saved.channels[PLANNING.id]).toBeUndefined();
     expect(saved.channels[GENERAL.id].deltaLink).toBe('https://graph/delta?token=next');
+  });
+
+  it('a channel whose posts Graph refuses with 403 is named as no access, not failed, with the channel as its place, and the other channels still land', async () => {
+    const files = createFilesFake();
+    const fake = createTeamReaderFake({ posts: { [GENERAL.id]: [post('a', '2026-09-08T09:00:00Z')] } });
+    const refused = { kind: 'permanent' as const, status: 403, message: 'Forbidden' };
+    const reader = {
+      ...fake,
+      postsDelta: async (teamId: string, channelId: string, cursor: string | undefined) => (channelId === PLANNING.id ? err(refused) : fake.postsDelta(teamId, channelId, cursor)),
+    };
+    const syncTeam = createSyncTeam({
+      reader,
+      files,
+      clock: createClockFake('2026-09-11T14:00:00Z'),
+      logger: createLoggerFake(),
+      progress: createProgressFake(),
+      kbRoot: 'kb',
+      timezone: 'UTC',
+    });
+
+    const outcome = await syncTeam({ team: TEAM, channels: [PLANNING, GENERAL], dryRun: false, concurrency: 4 });
+
+    expect(outcome.ok && outcome.value.summary).toMatchObject({ converted: 1, skipped: 1, failed: 0 });
+    expect(outcome.ok && outcome.value.notes.skipped).toEqual([{ path: 'Planning', reason: NO_ACCESS_REASON, place: 'Planning' }]);
+    expect(outcome.ok && outcome.value.notes.failed).toStrictEqual([]);
+    expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').channels[PLANNING.id]).toBeUndefined();
   });
 
   it('a dry run says how many posts it would write and writes nothing at all', async () => {
