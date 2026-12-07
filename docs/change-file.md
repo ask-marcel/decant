@@ -477,7 +477,8 @@ for a notebook. The state of the directory then holds `idsStamped: true`.
 ## The pruned rows
 
 `decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
-the prune deletes. A unit is one note with its own files: a mail thread, an event, a task, a day
+the prune deletes. A unit is one note with its own files: a mail thread, a thread of a group inbox,
+a post of a channel, a day of a chat, a OneNote page, an event, a task, a file of a library, a day
 folder of `kb/_archive/`, or an item of `kb/Picked/`.
 
 | Field | Value |
@@ -488,12 +489,20 @@ folder of `kb/_archive/`, or an item of `kb/Picked/`.
 | `when` | `null`. The prune is not a change in Microsoft 365. |
 | `path` | The note before the delete, relative to `kb/`. For a day folder of the archive, the folder (`_archive/2026-10-13`). For a mail conversation of `Picked/`, its folder. |
 | `previous_path`, `archive_path` | `null`. A pruned unit does not go to `_archive/`. |
-| `thread_id` | Only in a row of the mailbox: the key of the thread, as in the other thread rows. |
+| `thread_id` | Only in a row of the mailbox or of a group inbox: the key of the thread, as in the other thread rows. |
+| `group_id` | Only in a row of a group inbox: the Graph id of the group. |
+| `team_id`, `channel_id` | Only in a row of a team: the Graph ids of the team and of the channel of the post. |
+| `chat_id`, `day` | Only in a row of the chats: the id of the chat and the day of the note. |
 
 | `source_kind` | `source` | `key` |
 |---|---|---|
 | `mailbox` | `Mailbox` | The thread id, as in the other rows of the mailbox |
 | `calendar` | `Calendar` | The Graph id of the event |
+| `group` | The name of the group inbox, as in the other rows of the group | The thread id |
+| `team` | The name of the team | The Graph id of the root post |
+| `chats` | `Chats` | `<chat id>/<day>`, as in the other rows of the chats |
+| `notebook` | The name of the notebook | The Graph id of the page |
+| `site` | The name of the site, also for a OneDrive and a Loop workspace | The Graph id of the item |
 | `todo`, `plan` | The name of the list or the title of the plan | The Graph id of the task |
 | `archive` | `_archive` | The name of the day folder, for example `2026-10-13-2` |
 | `picked` | `Picked` | The path under `kb/Picked/`, for example `Files/<Site>/<Library>/QBR.pptx.md` |
@@ -502,8 +511,8 @@ folder of `kb/_archive/`, or an item of `kb/Picked/`.
 - The row is on disk before the state that drops the unit. A prune that is killed before it saves
   the state gives the same rows again at the next prune.
 - A dry run writes no row.
-- A pruned unit comes back only when it gets a cause: a new reply, an open flag, a later end, a
-  task opened again. Its next row is then `added`.
+- A pruned unit comes back only when it gets a cause: a new reply, a new post, an open flag, a later
+  end, a task opened again, an edit of a page or of a file. Its next row is then `added`.
 
 ## How a source adds its rows
 
