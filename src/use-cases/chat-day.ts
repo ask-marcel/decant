@@ -222,7 +222,11 @@ const letStaleGo = async (deps: ChatDayDeps, before: DayRecord | undefined, now:
 };
 
 const inDay = (place: DayPlace, day: string, entries: ReadonlyArray<ReportEntry>): ReadonlyArray<ReportEntry> =>
-  entries.map((entry) => ({ ...entry, path: `${place.name}/${day}: ${entry.path}` }));
+  entries.map((entry) => ({ ...entry, path: `${place.name}/${day}: ${entry.path}`, place: place.name, day, item: entry.path }));
+
+// A file the source did not place, named with the message that shared it and its link, so that a
+// program can ask its owner for it.
+const sharedBy = (one: Resolved): Pick<ReportEntry, 'path' | 'messageId' | 'url'> => ({ path: one.file.name, messageId: one.messageId, url: one.file.url });
 
 // One day of one chat: its files pulled, its pictures saved, then its note. A file or a picture that
 // did not arrive is named in the note and in the report, and leaves the day to be made again.
@@ -234,8 +238,8 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const pictures = await savePictures(deps, place, here, day, before);
   const messages = notedMessages(place, day.day, resolved, pulled.tally, pictures);
   const document = renderDayNote({ chat: place.name, kind: place.kind, members: place.members, day: day.day, zone: deps.timezone, messages, syncedAt: deps.clock.nowIso() });
-  const unplaced = resolved.flatMap((one) => (one.reason === undefined || one.refused === true ? [] : [{ path: one.file.name, reason: one.reason }]));
-  const noAccess = resolved.flatMap((one) => (one.refused === true ? [{ path: one.file.name, reason: NO_ACCESS_REASON }] : []));
+  const unplaced = resolved.flatMap((one) => (one.reason === undefined || one.refused === true ? [] : [{ ...sharedBy(one), reason: one.reason }]));
+  const noAccess = resolved.flatMap((one) => (one.refused === true ? [{ ...sharedBy(one), reason: NO_ACCESS_REASON }] : []));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
   const failed = inDay(place, day.day, [...unplaced, ...pulled.tally.failed, ...unsaved]);
   const written = await writeNote(deps, file, before, document);

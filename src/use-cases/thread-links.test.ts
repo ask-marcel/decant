@@ -114,7 +114,16 @@ describe('following the SharePoint files a conversation points at', () => {
   it('a linked file the drive will not hand over is named in the report as having failed', async () => {
     const { outcome, logger } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked } });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: 'permanent: fake has no item 01ABC' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'permanent: fake has no item 01ABC',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
+    ]);
     // The log says WHICH document and why. An event with an empty payload names a failure nobody
     // can act on, which is the shape these lines quietly rot into.
     expect(logger.calls).toContainEqual({ level: 'warn', event: 'linked.failed', meta: { itemId: '01ABC', name: 'Rapport.docx', cause: 'permanent' } });
@@ -130,7 +139,9 @@ describe('following the SharePoint files a conversation points at', () => {
     });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toStrictEqual([]);
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      { path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON, place: THREAD_RELATIVE, item: 'Rapport.docx', messageId: 'm1', url: 'https://tenant.sharepoint.com/x' },
+    ]);
     expect(files.written.get(REPORT_MD)).toContain(NO_ACCESS_REASON);
   });
 
@@ -142,8 +153,51 @@ describe('following the SharePoint files a conversation points at', () => {
     });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toStrictEqual([]);
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      { path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON, place: THREAD_RELATIVE, item: 'Rapport.docx', messageId: 'm1', url: 'https://tenant.sharepoint.com/x' },
+    ]);
     expect(files.written.get(REPORT_MD)).toContain(NO_ACCESS_REASON);
+  });
+
+  it('a linked document you have no access to gives a no-access entry with the id of the message that linked it and its link', async () => {
+    const { outcome } = await run({
+      reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
+      drive: { failItemReads: { '01ABC': NO_ACCESS } },
+    });
+
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      { path: `${THREAD_RELATIVE}: Rapport.docx`, reason: NO_ACCESS_REASON, place: THREAD_RELATIVE, item: 'Rapport.docx', messageId: 'm1', url: 'https://tenant.sharepoint.com/x' },
+    ]);
+  });
+
+  it('a linked document whose read fails gives a failed entry with the id of the message that linked it and its link', async () => {
+    const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked } });
+
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'permanent: fake has no item 01ABC',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
+    ]);
+  });
+
+  it('a linked document of a group inbox thread whose read fails gives the same failed entry, with the id of the message and the link', async () => {
+    const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, sourceName: 'Northwind Leadership Team' });
+
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'permanent: fake has no item 01ABC',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
+    ]);
   });
 
   it('a linked file of a kind this tool does not read is named in the report', async () => {
@@ -151,7 +205,14 @@ describe('following the SharePoint files a conversation points at', () => {
     const { outcome, logger } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: seeded });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
-      { path: `${THREAD_RELATIVE}: Rapport.docx`, reason: 'a .mp4 file, which this tool does not read' },
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'a .mp4 file, which this tool does not read',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
     ]);
     // Skipped, not failed: the two are told apart in the log as well as in the report, since one is
     // a decision this tool made and the other is something that went wrong.
@@ -166,7 +227,16 @@ describe('following the SharePoint files a conversation points at', () => {
     const seeded = { items: { '01ABC': REPORT }, failItems: { '01ABC': { kind: 'permanent' as const, message: 'cannot convert' } } };
     const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: seeded });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: 'permanent: cannot convert' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'permanent: cannot convert',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
+    ]);
   });
 
   it('a document linked from two messages is listed once in the head, not once per message', async () => {
@@ -249,7 +319,9 @@ describe('following the SharePoint files a conversation points at', () => {
       drive: items,
     });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([{ path: `${THREAD_RELATIVE}: message m1`, reason: 'could not list what it links to: timeout' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
+      { path: `${THREAD_RELATIVE}: message m1`, reason: 'could not list what it links to: timeout', place: THREAD_RELATIVE, item: 'message m1' },
+    ]);
   });
 
   // Named by the document, not by the order of the messages: when the message linking an earlier
@@ -402,7 +474,16 @@ describe('following the SharePoint files a conversation points at', () => {
     const seeded = { items: { '01ABC': { ...REPORT, size: 60 * 1024 * 1024 } } };
     const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: seeded });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([{ path: `${THREAD_RELATIVE}: Rapport.docx`, reason: 'larger than the 50 MB cap' }]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
+      {
+        path: `${THREAD_RELATIVE}: Rapport.docx`,
+        reason: 'larger than the 50 MB cap',
+        place: THREAD_RELATIVE,
+        item: 'Rapport.docx',
+        messageId: 'm1',
+        url: 'https://tenant.sharepoint.com/x',
+      },
+    ]);
   });
 
   // Flat, whatever tree it sat in at the source. A document three folders deep in a library would

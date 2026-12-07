@@ -601,8 +601,8 @@ describe('a zip in a thread that the library read in part', () => {
     const reason = 'the converter reads the first 1 files of an archive';
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
-      { path: `${THREAD_RELATIVE}: Contracts.zip, files 2 to 150`, reason },
-      { path: `${THREAD_RELATIVE}: Bundle.zip, files 2 to 150`, reason },
+      { path: `${THREAD_RELATIVE}: Contracts.zip, files 2 to 150`, reason, place: THREAD_RELATIVE, item: 'Contracts.zip, files 2 to 150' },
+      { path: `${THREAD_RELATIVE}: Bundle.zip, files 2 to 150`, reason, place: THREAD_RELATIVE, item: 'Bundle.zip, files 2 to 150' },
     ]);
     expect(files.written.get(`${ATTACHMENTS_STORE}/Contracts.zip.md`)).toContain('149 of its 150 files stay in the archive: the converter read the first 1.');
   });
@@ -620,7 +620,12 @@ describe('a zip in a thread that the library read in part', () => {
     expect(files.written.get(THREAD_FILE)).toContain(opaque.name);
     expect(files.written.get(THREAD_FILE)).not.toContain('the converter');
     expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toEqual([
-      { path: `${THREAD_RELATIVE}: ${opaque.name}, files 2 to 150`, reason: 'the converter reads the first 1 files of an archive' },
+      {
+        path: `${THREAD_RELATIVE}: ${opaque.name}, files 2 to 150`,
+        reason: 'the converter reads the first 1 files of an archive',
+        place: THREAD_RELATIVE,
+        item: `${opaque.name}, files 2 to 150`,
+      },
     ]);
   });
 

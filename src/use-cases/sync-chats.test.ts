@@ -555,7 +555,17 @@ describe('the files shared in a chat', () => {
     const { summary, notes, files } = await run({ reader: withFile(), drive: { items: { i1: big } }, input: { maxBytes: 1024 * 1024 } });
 
     expect(summary).toEqual({ ...NOTHING.summary, converted: 2, skipped: 1 });
-    expect(notes.skipped).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: 'larger than the 1 MB cap' }]);
+    expect(notes.skipped).toEqual([
+      {
+        path: 'Budget review/2026-11-13: Budget.xlsx',
+        reason: 'larger than the 1 MB cap',
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'Budget.xlsx',
+        messageId: 'm2',
+        url: BUDGET_ITEM.webUrl,
+      },
+    ]);
     expect(notes.failed).toStrictEqual([]);
     expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md): larger than the 1 MB cap\n');
     expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).toMatch(/^[0-9a-f]{64}$/);
@@ -579,7 +589,17 @@ describe('the files shared in a chat', () => {
 
     expect(summary).toEqual({ ...NOTHING.summary, converted: 2, skipped: 1 });
     expect(notes.failed).toStrictEqual([]);
-    expect(notes.skipped).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON }]);
+    expect(notes.skipped).toEqual([
+      {
+        path: 'Budget review/2026-11-13: Budget.xlsx',
+        reason: NO_ACCESS_REASON,
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'Budget.xlsx',
+        messageId: 'm2',
+        url: BUDGET_ITEM.webUrl,
+      },
+    ]);
     expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain(`- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md): ${NO_ACCESS_REASON}\n`);
     expect(files.written.has(`${ROOT}/Jane Doe/2026-11-12.md`)).toBe(true);
     expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).not.toBe('');
@@ -591,7 +611,9 @@ describe('the files shared in a chat', () => {
 
     expect(summary).toEqual({ ...NOTHING.summary, converted: 2, skipped: 1 });
     expect(notes.failed).toStrictEqual([]);
-    expect(notes.skipped).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON }]);
+    expect(notes.skipped).toEqual([
+      { path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON, place: 'Budget review', day: '2026-11-13', item: 'Budget.xlsx', messageId: 'm2', url: XLSX_URL },
+    ]);
     expect(files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain(`- Budget.xlsx: ${NO_ACCESS_REASON}\n`);
     expect(stateOf(files).chats[BUDGET_ID]?.days['2026-11-13']?.hash).not.toBe('');
     expect(stateOf(files).retry).toBeUndefined();
@@ -600,7 +622,17 @@ describe('the files shared in a chat', () => {
   it('a file the source cannot place is named by its bare name with the reason, and the run after tries the chat again', async () => {
     const first = await run({ reader: withFile({ links: {} }) });
 
-    expect(first.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: Budget.xlsx', reason: 'permanent: Budget.xlsx is not a file in a library' }]);
+    expect(first.notes.failed).toEqual([
+      {
+        path: 'Budget review/2026-11-13: Budget.xlsx',
+        reason: 'permanent: Budget.xlsx is not a file in a library',
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'Budget.xlsx',
+        messageId: 'm2',
+        url: XLSX_URL,
+      },
+    ]);
     expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('- Budget.xlsx: permanent: Budget.xlsx is not a file in a library\n');
     expect(first.logger.calls).toContainEqual({ level: 'warn', event: 'chat.file-unresolved', meta: { message: 'm2', cause: 'permanent' } });
 
@@ -610,6 +642,30 @@ describe('the files shared in a chat', () => {
     expect(second.notes.failed).toStrictEqual([]);
     expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('- [Budget.xlsx](2026-11-13/_linked/Budget.xlsx.md)\n');
     expect(stateOf(first.files).retry).toBeUndefined();
+  });
+
+  it('a chat file you have no access to gives a no-access entry with the id of the message, the link of the file, the chat and the day', async () => {
+    const { notes } = await run({ reader: withFile({ failLinks: { [XLSX_URL]: NO_ACCESS } }) });
+
+    expect(notes.skipped).toEqual([
+      { path: 'Budget review/2026-11-13: Budget.xlsx', reason: NO_ACCESS_REASON, place: 'Budget review', day: '2026-11-13', item: 'Budget.xlsx', messageId: 'm2', url: XLSX_URL },
+    ]);
+  });
+
+  it('a chat file the source cannot place gives a failed entry with the id of the message, the link of the file, the chat and the day', async () => {
+    const { notes } = await run({ reader: withFile({ links: {} }) });
+
+    expect(notes.failed).toEqual([
+      {
+        path: 'Budget review/2026-11-13: Budget.xlsx',
+        reason: 'permanent: Budget.xlsx is not a file in a library',
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'Budget.xlsx',
+        messageId: 'm2',
+        url: XLSX_URL,
+      },
+    ]);
   });
 
   it('a file the day holds at the version the source still has is not converted again when the day is written again', async () => {
@@ -748,7 +804,15 @@ describe('the pictures pasted in a chat', () => {
     const first = await run({ reader: withPicture({ failPicturesOf: ['m2'] }) });
 
     expect(first.summary).toEqual({ ...NOTHING.summary, converted: 1, failed: 1 });
-    expect(first.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: 'transient: cannot fetch the pictures of m2' }]);
+    expect(first.notes.failed).toEqual([
+      {
+        path: 'Budget review/2026-11-13: a picture of Jane Doe',
+        reason: 'transient: cannot fetch the pictures of m2',
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'a picture of Jane Doe',
+      },
+    ]);
     expect(first.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('Look \\[picture not saved\\]\n');
     expect(first.logger.calls).toContainEqual({ level: 'warn', event: 'chat.picture-failed', meta: { message: 'm2' } });
 
@@ -764,9 +828,19 @@ describe('the pictures pasted in a chat', () => {
     const short = await run({ reader: withPicture({ messages: { [BUDGET_ID]: [two] } }) });
     const refused = await run({ reader: withPicture(), files: { failByteWritesMatching: '_inline' } });
 
-    expect(short.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: 'the source did not hand it back' }]);
+    expect(short.notes.failed).toEqual([
+      {
+        path: 'Budget review/2026-11-13: a picture of Jane Doe',
+        reason: 'the source did not hand it back',
+        place: 'Budget review',
+        day: '2026-11-13',
+        item: 'a picture of Jane Doe',
+      },
+    ]);
     expect(short.files.written.get(`${ROOT}/Budget review/2026-11-13.md`)).toContain('![picture](2026-11-13/_inline/m2-1.png) and \\[picture not saved\\]\n');
     expect(stateOf(short.files).chats[BUDGET_ID]?.days['2026-11-13']?.held).toEqual([PICTURE]);
-    expect(refused.notes.failed).toEqual([{ path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: `cannot write ${PICTURE}` }]);
+    expect(refused.notes.failed).toEqual([
+      { path: 'Budget review/2026-11-13: a picture of Jane Doe', reason: `cannot write ${PICTURE}`, place: 'Budget review', day: '2026-11-13', item: 'a picture of Jane Doe' },
+    ]);
   });
 });

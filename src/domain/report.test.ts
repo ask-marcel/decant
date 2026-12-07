@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import type { ReportRun } from './report.ts';
+import { renderGlobalReport } from './global-report.ts';
+import type { ReportEntry, ReportNotes, ReportRun } from './report.ts';
 import { appendReportRun, hasSomethingToReport, renderReportRun, reportHeading, tooLargeReason, unsupportedReason } from './report.ts';
 
 const run = (over: Partial<ReportRun> = {}): ReportRun => ({
@@ -156,5 +157,20 @@ describe('keeping the report across runs', () => {
 
     expect(written.endsWith('\n')).toBe(true);
     expect(written.endsWith('\n\n')).toBe(false);
+  });
+});
+
+describe('keeping the report the same for the problem file', () => {
+  it('an entry with the fields for programs gives the same source report and the same global report text as an entry without them', () => {
+    const plain: ReportEntry = { path: 'Budget review/2026-11-13: Budget.xlsx', reason: 'permanent: not placed' };
+    const full: ReportEntry = { ...plain, place: 'Budget review', day: '2026-11-13', item: 'Budget.xlsx', messageId: 'm2', url: 'https://contoso.example/budget' };
+    const notes = (entry: ReportEntry): ReportNotes => ({ skipped: [entry], failed: [entry], givenUp: [entry], gaveUp: [entry], archived: [entry] });
+    const global = (entry: ReportEntry): string =>
+      renderGlobalReport({ at: '2026-11-17T09:00:02.123Z', ran: [{ source: 'Chats', counts: '1 converted.', ...notes(entry) }], stale: [] });
+
+    expect(appendReportRun(undefined, run(notes(full)))).toBe(appendReportRun(undefined, run(notes(plain))));
+    expect(appendReportRun(undefined, run(notes(full)))).toContain('- Budget review/2026-11-13: Budget.xlsx: not placed');
+    expect(global(full)).toBe(global(plain));
+    expect(global(full)).toContain('- Budget review/2026-11-13: Budget.xlsx: not placed');
   });
 });

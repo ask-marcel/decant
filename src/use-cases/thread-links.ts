@@ -212,9 +212,11 @@ const followLink = async (deps: LinkDeps, following: Following, message: Linking
   const asName = linkedName(deps, following, key, link);
   following.names[key] = asName;
   const pulled = await pulledOnce(deps, following, link, key, asName);
-  if (pulled.skipped !== undefined) following.skipped.push(pulled.skipped);
+  // Named with the message that linked it and its link, so that a program can ask its owner for it.
+  const linkedBy = { messageId: message.id, url: link.url };
+  if (pulled.skipped !== undefined) following.skipped.push({ ...pulled.skipped, ...linkedBy });
   if (pulled.leftOut !== undefined) following.skipped.push(pulled.leftOut);
-  if (pulled.failed !== undefined) following.failed.push(pulled.failed);
+  if (pulled.failed !== undefined) following.failed.push({ ...pulled.failed, ...linkedBy });
   const kept = pulled.failed !== undefined && following.recorded[key] !== undefined;
   if (kept) addAll(following.unread, [`${following.here}/${LINKED_FOLDER}/${asName}`]);
   keepVersion(following, key, kept ? following.before[key] : pulled.version);
