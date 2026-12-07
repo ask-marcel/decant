@@ -65,6 +65,7 @@ import type { Prompt } from '../use-cases/ports/prompt.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
+import { createWriteProblemFile } from '../use-cases/problem-file.ts';
 import { createGetFile } from '../use-cases/get-file.ts';
 import { createGetLocal } from '../use-cases/get-local.ts';
 import { PICKED_MAILBOX, createGetMail } from '../use-cases/get-mail.ts';
@@ -422,7 +423,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const today = (): string => dayIn(clock.nowIso(), config.timezone);
   const pruneDisk = createPruneDisk(removeFile);
   const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
-  const runSync = createUpdateWhenStale({ runSync: runAll, files, clock, logger, prompt, view: pickerView, kbRoot: config.kbRoot, openChangeLog, prune, pruneView: PRUNE_VIEW });
+  const writeProblems = createWriteProblemFile({ files, logger, kbRoot: config.kbRoot });
+  const runSync = createUpdateWhenStale({
+    runSync: runAll,
+    files,
+    clock,
+    logger,
+    prompt,
+    view: pickerView,
+    kbRoot: config.kbRoot,
+    openChangeLog,
+    writeProblems,
+    prune,
+    pruneView: PRUNE_VIEW,
+  });
   const runPrune = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
   return { logger, runSync, runPrune, getOne: fetchOne };
 };

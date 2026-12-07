@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { renderChannelPicker, renderLibraryPicker, renderSitePicker, renderSourceFailed, renderSummary } from './render-picker.ts';
+import { renderChannelPicker, renderLibraryPicker, renderProblemFile, renderSitePicker, renderSourceFailed, renderSummary } from './render-picker.ts';
 
 const rows = [
   { id: 'a', name: 'Espace Contoso', webUrl: 'https://x', synced: { lastRun: '2026-07-22T09:00:00Z', fileCount: 143 } },
@@ -123,5 +123,11 @@ describe('telling the operator what happened', () => {
     const summary = { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
 
     expect(renderSummary('Espace Contoso', summary, true)).toBe('Espace Contoso: 0 to do (nothing written, this was a dry run).');
+  });
+});
+
+describe('pointing a program at the problem file of a run', () => {
+  it('the problem file line starts with problems: and gives the path', () => {
+    expect(renderProblemFile('/data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl')).toBe('problems: /data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl');
   });
 });

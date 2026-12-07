@@ -8,6 +8,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import { createOpenChangeLog } from './change-log.ts';
+import { createWriteProblemFile } from './problem-file.ts';
 import type { PruneView } from './ports/prune-view.ts';
 import type { Prune } from './prune.ts';
 import type { SourcePruned } from './prune-steps.ts';
@@ -70,6 +71,7 @@ const update = async (
       logger: createLoggerFake(),
       kbRoot: 'kb',
     }),
+    writeProblems: createWriteProblemFile({ files, logger: createLoggerFake(), kbRoot: 'kb' }),
   })(input);
   const keys = (files.written.get(CHANGES) ?? '')
     .split('\n')

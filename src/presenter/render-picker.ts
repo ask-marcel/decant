@@ -92,3 +92,5 @@ export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): str
 
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
 export const renderChangeFile = (path: string): string => `changes: ${path}`;
+
+export const renderProblemFile = (path: string): string => `problems: ${path}`;

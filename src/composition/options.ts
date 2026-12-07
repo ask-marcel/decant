@@ -417,7 +417,7 @@ export const USAGE = [
   '  --since-days <n>    reach back n days from the day of each run, and keep the count for every later run',
   '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
-  '  --keep-runs <days>  keep the change files of kb/_runs/ for this many days (default 7)',
+  '  --keep-runs <days>  keep the change and problem files of kb/_runs/ for this many days (default 7)',
   '  prune --older-than <days>',
   '                      delete each note, and its files, that stopped being live more than this many days ago',
   '                      (no Graph call; with no number, the number that --prune-older-than kept)',
