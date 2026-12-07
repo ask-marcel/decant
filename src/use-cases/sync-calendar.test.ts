@@ -97,6 +97,12 @@ type StoredState = { lastRun: string; deltaLink?: string; events: Record<string,
 const stateOf = (files: FilesFake): StoredState => JSON.parse(files.written.get(STATE_PATH) ?? '{}');
 
 describe('syncing the calendar', () => {
+  it('the run names its kind of source, calendar, for the file of the problems of the run', async () => {
+    const ran = await run();
+
+    expect(ran).toMatchObject({ kind: 'calendar' });
+  });
+
   it('a first run reads the delta whole, fetches each event, writes it under the day it starts with what it carried beside it, and keeps the cursor', async () => {
     const done = await run();
 

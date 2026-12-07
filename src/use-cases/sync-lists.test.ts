@@ -41,6 +41,7 @@ const run = async (
   seeds: { reader?: ListReaderSeed; files?: FilesFakeSeed; dryRun?: boolean; concurrency?: number } = {}
 ): Promise<{
   id: string;
+  kind?: string;
   summary: RunSummary;
   source: string;
   notes: RunNotes;
@@ -74,7 +75,7 @@ describe('syncing the lists of a SharePoint site', () => {
     const done = await run();
 
     expect(done.summary.converted).toBe(2);
-    expect({ id: done.id, source: done.source }).toEqual({ id: 'lists:site-1', source: 'Espace Contoso (lists)' });
+    expect({ id: done.id, kind: done.kind, source: done.source }).toEqual({ id: 'lists:site-1', kind: 'lists', source: 'Espace Contoso (lists)' });
     expect(done.reader.calls.filter((call) => call.startsWith('rows:')).toSorted((left, right) => left.localeCompare(right))).toEqual(['rows:issues', 'rows:projects']);
     expect(new Set(done.files.written.keys())).toEqual(new Set([STATE_PATH, `${ROOT}/Projects.md`, `${ROOT}/Issues.md`]));
     expect(done.files.written.get(`${ROOT}/Projects.md`)).toContain('| Title | Status |\n|---|---|\n| Falcon |  |\n| Eagle |  |');

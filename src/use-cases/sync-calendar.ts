@@ -48,6 +48,9 @@ import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'calendar' as const;
+
 export const CALENDAR_STATE_FILE = '.sync-state.json';
 
 export type SyncCalendarDeps = {
@@ -580,7 +583,7 @@ const finish = async (
     gaveUpNotes(before.retry, done.state.retry)
   );
   await writeReport(deps, input, calendarRoot(deps.kbRoot), CALENDAR_NAME, summary, notes);
-  return ok({ id: CALENDAR_ID, source: CALENDAR_NAME, summary, notes });
+  return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes });
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back
@@ -614,7 +617,7 @@ export const createSyncCalendar =
     const delta = await deltaFor(deps, state, input.since);
     if (!delta.ok) return failed('eventsDelta', delta.error.kind, delta.error.message);
     const ids = changedIds(delta.value.changes);
-    if (input.dryRun) return ok({ id: CALENDAR_ID, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
     deps.logger.info('calendar.delta', { changed: ids.length, removed: delta.value.changes.length - ids.length });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     deps.progress.start(ids.length, CALENDAR_NAME);

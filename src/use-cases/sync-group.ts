@@ -46,6 +46,9 @@ import { NOT_MOVED, NO_LONGER_LISTED, NO_MESSAGE_LEFT, threadAside, writtenAgain
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 
+// The kind of this source, in the run it answers with and in its dry run.
+const KIND = 'group' as const;
+
 export const GROUP_STATE_FILE = '.sync-state.json';
 
 export type SyncGroupDeps = {
@@ -390,7 +393,7 @@ const render = async (
   if (!finished.ok) return finished;
   const reported = abandonedNotes(notes, state, current, listing);
   await writeReport(deps, input, root, labelOf(input), summary, reported);
-  return ok({ id: input.group.id, source: labelOf(input), summary, notes: reported });
+  return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary, notes: reported });
 };
 
 // A day given by hand before the one the threads were filed under gets the old threads again: the mark
@@ -405,6 +408,6 @@ export const createSyncGroup =
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return failed('listThreads', listed.error.kind, listed.error.message);
     const fresh = freshThreads(listed.value, state, input.since);
-    if (input.dryRun) return ok({ id: input.group.id, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
     return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value);
   };

@@ -65,6 +65,7 @@ type Roots = { readonly root: string };
 // the global report tell it from the same site's libraries.
 const runOf = (site: SyncListsInput['site'], summary: RunSummary, notes: RunNotes): SourceRun => ({
   id: sourceKey({ kind: 'lists', id: site.id }),
+  kind: 'lists',
   source: sourceLabel({ kind: 'lists', name: site.name }),
   summary,
   notes,
