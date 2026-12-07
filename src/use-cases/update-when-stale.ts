@@ -9,6 +9,7 @@ import type { RunSync, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { OpenChangeLog } from './change-log.ts';
+import type { WriteProblemFile } from './problem-file.ts';
 import type { Prune } from './prune.ts';
 import type { PruneView } from './ports/prune-view.ts';
 import { pruneAfter } from './run-prune.ts';
@@ -34,10 +35,12 @@ export type UpdateWhenStaleDeps = {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly prompt: Prompt;
-  readonly view: Pick<PickerView, 'stillFresh' | 'changeFile'>;
+  readonly view: Pick<PickerView, 'stillFresh' | 'changeFile' | 'problemFile'>;
   readonly kbRoot: string;
   // The file naming each item the run changed, under the start time of the run, written as it goes.
   readonly openChangeLog: OpenChangeLog;
+  // The file naming each item the run could not get, in the same folder, written at the end of the run.
+  readonly writeProblems: WriteProblemFile;
   // The prune after a sync that got to the end, and its words. Absent, a sync never prunes.
   readonly prune?: Prune;
   readonly pruneView?: PruneView;
@@ -100,8 +103,11 @@ export const createUpdateWhenStale =
     const synced = await deps.runSync({ ...input, recordChanges: log.record });
     const outcome = synced.ok ? withPrune(synced.value, await pruned(deps, input, log.record)) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
+    // A run that stopped names the problems of the sources that ran before it stopped.
+    const problems = await deps.writeProblems({ startedAt: now, dryRun: input.dryRun, ran: synced.ok ? synced.value : (synced.error.ran ?? []) });
     if (synced.ok) await keep(deps, input, now, synced.value);
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
+    if (problems !== undefined) deps.prompt.show(deps.view.problemFile(problems));
     return outcome;
   };
 

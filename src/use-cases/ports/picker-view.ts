@@ -15,4 +15,6 @@ export type PickerView = {
   readonly stillFresh: (minutesAgo: number, maxAgeMinutes: number) => string;
   // The line a caller reads to find the change file of the run.
   readonly changeFile: (path: string) => string;
+  // The line a caller reads to find the problem file of the run.
+  readonly problemFile: (path: string) => string;
 };

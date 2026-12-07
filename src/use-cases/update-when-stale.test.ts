@@ -12,6 +12,7 @@ import type { RunFailure, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import { createUpdateWhenStale } from './update-when-stale.ts';
 import { createOpenChangeLog } from './change-log.ts';
+import { createWriteProblemFile } from './problem-file.ts';
 import type { UpdateInput } from './update-when-stale.ts';
 
 const RECORD = 'kb/.last-update.json';
@@ -32,11 +33,13 @@ type Updated = {
   readonly kept: string | undefined;
   readonly shown: ReadonlyArray<string>;
   readonly changes: string | undefined;
+  readonly problems: string | undefined;
   readonly removed: ReadonlyArray<string>;
   readonly logged: LoggerFake['calls'];
 };
 
 const CHANGES = 'kb/_runs/2026-11-12T07-00-00.000Z/changes.jsonl';
+const PROBLEMS = 'kb/_runs/2026-11-12T07-00-00.000Z/problems.jsonl';
 
 const update = async (
   input: UpdateInput,
@@ -80,9 +83,19 @@ const update = async (
       logger: createLoggerFake(),
       kbRoot: 'kb',
     }),
+    writeProblems: createWriteProblemFile({ files, logger: createLoggerFake(), kbRoot: 'kb' }),
   });
   const outcome = await updateWhenStale(input);
-  return { outcome, ran, kept: files.written.get(RECORD), shown: prompt.shown, changes: files.written.get(CHANGES), removed, logged: logger.calls };
+  return {
+    outcome,
+    ran,
+    kept: files.written.get(RECORD),
+    shown: prompt.shown,
+    changes: files.written.get(CHANGES),
+    problems: files.written.get(PROBLEMS),
+    removed,
+    logged: logger.calls,
+  };
 };
 
 describe('skipping an update that ran a short time ago', () => {
@@ -170,6 +183,33 @@ describe('the change file of a run', () => {
   it('an update that --max-age skips writes no change file', async () => {
     const { changes } = await update({ ...UPDATE, maxAgeMinutes: 60 }, { lastAt: '2026-11-12T06:48:00.000Z', records: [newThread] });
     expect(changes).toBeUndefined();
+  });
+});
+
+// A mailbox run that left one linked file behind, to be tried again.
+const withProblem = (): SourceRun => ({
+  ...run(1),
+  notes: { skipped: [], failed: [{ path: 'Inbox/Budget.md: Budget.xlsx', reason: 'transient: timeout', messageId: 'm1' }], givenUp: [], archived: [] },
+});
+
+describe('the problem file of a run', () => {
+  it('a run with a problem prints problems: <path> after changes: <path>', async () => {
+    const { problems, shown } = await update(UPDATE, { records: [newThread], outcome: ok([withProblem()]) });
+    expect(problems).toContain('"message_id":"m1"');
+    expect(shown).toEqual([`changes: ${CHANGES}`, `problems: ${PROBLEMS}`]);
+  });
+
+  it('a run that stopped writes the problems of the sources that ran before it stopped', async () => {
+    const stopped = err({ step: 'listFolders', cause: 'auth', message: 'sign in again', ran: [withProblem()] });
+    const { problems, shown } = await update(UPDATE, { outcome: stopped });
+    expect(problems).toContain('"list":"failed"');
+    expect(shown).toEqual([`problems: ${PROBLEMS}`]);
+  });
+
+  it('a run with no problem prints no problems: line', async () => {
+    const { problems, shown } = await update(UPDATE, { records: [newThread] });
+    expect(problems).toBeUndefined();
+    expect(shown).toEqual([`changes: ${CHANGES}`]);
   });
 });
 
