@@ -336,6 +336,7 @@ the run before. It does this only for the occurrences in the time that the two a
 - No row: an occurrence that comes into the range or goes out of it as time passes, a new
   occurrence, an occurrence that has an event row in the same run, and each occurrence of the first
   agenda.
+- No row: a change of `sensitivity` or of `show_as` (see `README.md`, The agenda).
 - decant records these rows before it writes the new agenda. Thus a run that is killed between the
   two gives the rows again.
 

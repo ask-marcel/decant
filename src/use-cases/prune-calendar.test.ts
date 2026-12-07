@@ -117,12 +117,13 @@ describe('pruning the events of the calendar', () => {
 
   it('the line of a pruned event in the agenda keeps the occurrence and loses its note', async () => {
     const line = { event_id: 'retro', series_id: null, start: '2026-11-28T09:00:00Z', end: '2026-11-28T09:15:00Z', subject: 'Retro', my_response: 'accepted', cancelled: false };
-    const other = { ...line, event_id: 'standup', note: 'Calendar/2026-01-05/Standup.md' };
+    const shown = { sensitivity: 'private', show_as: 'free' };
+    const other = { ...line, event_id: 'standup', note: 'Calendar/2026-01-05/Standup.md', ...shown };
     const files = diskOf(stateOf({ retro: event('Retro', '2026-01-05') }, { retro: { end: '2026-01-05T09:15:00Z' } }), {
-      [AGENDA]: `${JSON.stringify({ ...line, note: 'Calendar/2026-01-05/Retro.md' })}\n${JSON.stringify(other)}\n`,
+      [AGENDA]: `${JSON.stringify({ ...line, note: 'Calendar/2026-01-05/Retro.md', ...shown })}\n${JSON.stringify(other)}\n`,
     });
     await prune(files);
 
-    expect(files.written.get(AGENDA)).toBe(`${JSON.stringify({ ...line, note: null })}\n${JSON.stringify(other)}\n`);
+    expect(files.written.get(AGENDA)).toBe(`${JSON.stringify({ ...line, note: null, ...shown })}\n${JSON.stringify(other)}\n`);
   });
 });

@@ -1220,7 +1220,7 @@ each occurrence from 7 days before the start of the run to 14 days after it. Eac
 series has a line of its own. The lines are in the order of their start.
 
 ```json
-{"event_id":"AAMkAGI...","series_id":"AAMkAGI...","start":"2026-09-14T09:00:00Z","end":"2026-09-14T10:00:00Z","subject":"Weekly sync","my_response":"accepted","cancelled":false,"note":"Calendar/2026-09-07/Weekly sync.md"}
+{"event_id":"AAMkAGI...","series_id":"AAMkAGI...","start":"2026-09-14T09:00:00Z","end":"2026-09-14T10:00:00Z","subject":"Weekly sync","my_response":"accepted","cancelled":false,"note":"Calendar/2026-09-07/Weekly sync.md","sensitivity":"normal","show_as":"busy"}
 ```
 
 - `event_id` is the Graph id of the occurrence. `series_id` is the Graph id of the series master,
@@ -1228,6 +1228,13 @@ series has a line of its own. The lines are in the order of their start.
 - `start` and `end` are UTC.
 - `note` is the note of the event, or of its series for an occurrence, relative to `kb/`. It is
   `null` when `kb/` has no note for it, for example an event before the date from How far back.
+- `sensitivity` is the Graph `sensitivity` of the occurrence: `normal`, `personal`, `private` or
+  `confidential`. `show_as` is the Graph `showAs`: `free`, `tentative`, `busy`, `oof`,
+  `workingElsewhere` or `unknown`. decant writes the text that Graph gives. If Graph gives no value,
+  the field is `null`.
+- `sensitivity` and `show_as` are the last fields of the line. An agenda from an earlier version of
+  decant does not have them. The next calendar run writes the full file again, with the two fields.
+- A change of `sensitivity` or of `show_as` gives no change row.
 - An occurrence that changed or that was cancelled since the last agenda gives a change row (see What
   changed in each run).
 - If decant cannot read the occurrences, it keeps the earlier file, and the `_sync-report.md` of the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { AgendaEntry, AgendaLine } from './agenda.ts';
-import { agendaChanges, agendaEntries, parseAgenda } from './agenda.ts';
+import { agendaChanges, agendaEntries, agendaText, parseAgenda } from './agenda.ts';
 import type { Occurrence } from './calendar-event.ts';
 import { emptyCalendarState } from './calendar-state.ts';
 import type { Change } from './change-row.ts';
@@ -16,6 +16,8 @@ const line = (over: Partial<AgendaLine> = {}): AgendaLine => ({
   my_response: 'accepted',
   cancelled: false,
   note: 'Calendar/2026-09-07/Weekly sync.md',
+  sensitivity: 'normal',
+  show_as: 'busy',
   ...over,
 });
 
@@ -24,7 +26,17 @@ const entry = (over: Partial<AgendaLine> = {}, lastModified = '2026-09-11T16:00:
 const changes = (previous: ReadonlyArray<AgendaLine>, current: ReadonlyArray<AgendaEntry>): ReadonlyArray<Change> =>
   agendaChanges({ previous, current, range: RANGE, given: new Set() });
 
-const occurrence = (id: string, start: string): Occurrence => ({ id, start, end: start, subject: 'Weekly sync', response: 'accepted', cancelled: false, lastModified: '' });
+const occurrence = (id: string, start: string): Occurrence => ({
+  id,
+  start,
+  end: start,
+  subject: 'Weekly sync',
+  response: 'accepted',
+  cancelled: false,
+  lastModified: '',
+  sensitivity: 'normal',
+  showAs: 'busy',
+});
 
 describe('the lines of the agenda', () => {
   it('an earlier agenda gives back its lines, a value that is not text is empty, and a line that is not one is skipped', () => {
@@ -38,8 +50,20 @@ describe('the lines of the agenda', () => {
 
     expect(parseAgenda(written)).toStrictEqual([
       line({ cancelled: true }),
-      { event_id: 'b', series_id: null, start: '', end: '', subject: '', my_response: '', cancelled: false, note: null },
+      { event_id: 'b', series_id: null, start: '', end: '', subject: '', my_response: '', cancelled: false, note: null, sensitivity: null, show_as: null },
     ]);
+  });
+
+  it('a line written before sensitivity and show_as parses with null for both', () => {
+    const older = JSON.stringify(line(), ['event_id', 'series_id', 'start', 'end', 'subject', 'my_response', 'cancelled', 'note']);
+
+    expect(parseAgenda(older)).toStrictEqual([line({ sensitivity: null, show_as: null })]);
+  });
+
+  it('a line keeps its fields in their old order, with sensitivity and show_as last', () => {
+    const written = agendaText(agendaEntries([occurrence('a', '2026-09-14T09:00:00Z')], emptyCalendarState(), 'kb'));
+
+    expect(Object.keys(JSON.parse(written))).toStrictEqual(['event_id', 'series_id', 'start', 'end', 'subject', 'my_response', 'cancelled', 'note', 'sensitivity', 'show_as']);
   });
 
   it('the lines are in the order of their start, then of their id', () => {
@@ -64,6 +88,10 @@ describe('the rows of the agenda', () => {
 
   it('an occurrence that did not change gives no row', () => {
     expect(changes([line()], [entry()])).toStrictEqual([]);
+  });
+
+  it('an occurrence that became private or free gives no row', () => {
+    expect(changes([line()], [entry({ sensitivity: 'private', show_as: 'free' })])).toStrictEqual([]);
   });
 
   it('an occurrence gone from the first moment of the range gives a removed row, and one gone from the end of the range gives none', () => {

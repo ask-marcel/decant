@@ -110,7 +110,10 @@ describe('reading the calendar through the ask-marcel library', () => {
     });
     const { reader, recorded } = readerFor({
       'list-calendar-view': [
-        ok({ value: [occurrence('occ-14', '2026-09-14'), { subject: 'no id' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/me/calendarView?%24skip=1' }),
+        ok({
+          value: [{ ...occurrence('occ-14', '2026-09-14'), sensitivity: 'private', showAs: 'free' }, { subject: 'no id' }],
+          '@odata.nextLink': 'https://graph.microsoft.com/v1.0/me/calendarView?%24skip=1',
+        }),
       ],
       'next-page': [ok({ value: [occurrence('occ-21', '2026-09-21')] })],
     });
@@ -123,7 +126,7 @@ describe('reading the calendar through the ask-marcel library', () => {
         params: {
           startDateTime: '2026-09-05T14:00:00.000Z',
           endDateTime: '2026-09-26T14:00:00.000Z',
-          select: 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime',
+          select: 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime,sensitivity,showAs',
           top: '100',
         },
       },
@@ -133,8 +136,8 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(read).toEqual({
       ok: true,
       value: [
-        { id: 'occ-14', start: '2026-09-14T09:00:00Z', end: '2026-09-14T10:00:00Z', cancelled: false, ...shared },
-        { id: 'occ-21', start: '2026-09-21T09:00:00Z', end: '2026-09-21T10:00:00Z', cancelled: true, ...shared },
+        { id: 'occ-14', start: '2026-09-14T09:00:00Z', end: '2026-09-14T10:00:00Z', cancelled: false, sensitivity: 'private', showAs: 'free', ...shared },
+        { id: 'occ-21', start: '2026-09-21T09:00:00Z', end: '2026-09-21T10:00:00Z', cancelled: true, sensitivity: null, showAs: null, ...shared },
       ],
     });
 

@@ -496,3 +496,12 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   2026-12-05 that this is correct Graph behavior. decant names such a file as left in place, with
   `NO_ACCESS_REASON`. It is not a failure, so it does not go into a retry ledger. `refusedAccess` in
   `thread-links.ts` is the one check, and every route that resolves or reads a linked file uses it.
+
+- [gotcha] Two routes write `Calendar/_agenda.jsonl`: the sync (`agendaText`), and the prune
+  (`agendaWithout` in `prune-calendar.ts`), which writes back each line that `parseAgenda` gives.
+  A new agenda field thus also changes the prune output and `prune-calendar.test.ts`. That test
+  compares the exact text, so the order of the keys in its fixture must be the order of
+  `AgendaLine`.
+- [gotcha] In a worktree under `.claude/worktrees/`, `regenerate-coverage-preload.ts --check`
+  reports OUT OF SYNC, and a regeneration removes 40 lines. The script finds fewer source files
+  there. Do not commit that regeneration. Restore the file with `git checkout`, and let CI judge.
