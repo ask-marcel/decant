@@ -21,7 +21,8 @@ export const agendaRange = (at: string): AgendaRange => {
 };
 
 // One line of `_agenda.jsonl`, with the names it has in the file. `note` is relative to the knowledge
-// base, and null when the store holds no note for the occurrence.
+// base, and null when the store holds no note for the occurrence. `sensitivity` and `show_as` come last,
+// so a reader of the older lines finds each field where it was, and are null where Graph gave no value.
 export type AgendaLine = {
   readonly event_id: string;
   readonly series_id: string | null;
@@ -31,6 +32,8 @@ export type AgendaLine = {
   readonly my_response: string;
   readonly cancelled: boolean;
   readonly note: string | null;
+  readonly sensitivity: string | null;
+  readonly show_as: string | null;
 };
 
 // A line of this run, with the time of its last change for its row.
@@ -57,6 +60,8 @@ export const agendaEntries = (occurrences: ReadonlyArray<Occurrence>, state: Cal
         my_response: occurrence.response,
         cancelled: occurrence.cancelled,
         note: noteOf(state, kbRoot, occurrence),
+        sensitivity: occurrence.sensitivity,
+        show_as: occurrence.showAs,
       },
       lastModified: occurrence.lastModified,
     }))
@@ -82,6 +87,8 @@ const lineOf = (raw: unknown): ReadonlyArray<AgendaLine> => {
       my_response: text(raw, 'my_response'),
       cancelled: raw['cancelled'] === true,
       note: textOrNull(raw, 'note'),
+      sensitivity: textOrNull(raw, 'sensitivity'),
+      show_as: textOrNull(raw, 'show_as'),
     },
   ];
 };

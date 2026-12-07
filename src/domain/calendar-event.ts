@@ -45,6 +45,9 @@ export type Occurrence = {
   readonly response: string;
   readonly cancelled: boolean;
   readonly lastModified: string;
+  // As Graph names them, for example `private` and `free`. Null when Graph gives no value.
+  readonly sensitivity: string | null;
+  readonly showAs: string | null;
 };
 
 // What the delta says about one event: that it changed, or that it is gone. Nothing else, since
@@ -208,6 +211,8 @@ export const parseOccurrence = (raw: unknown): Occurrence | undefined => {
     response: textOf(raw['responseStatus'], 'response'),
     cancelled: raw['isCancelled'] === true,
     lastModified: textOf(raw, 'lastModifiedDateTime'),
+    sensitivity: readString(raw, 'sensitivity') ?? null,
+    showAs: readString(raw, 'showAs') ?? null,
   };
 };
 

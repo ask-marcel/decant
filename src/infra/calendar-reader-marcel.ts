@@ -17,7 +17,7 @@ const EVENT_FIELDS =
 
 // What the agenda shows of an occurrence, and a page size for an ordinary collection: the loop below
 // follows the cursor of a smaller page.
-const OCCURRENCE_FIELDS = 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime';
+const OCCURRENCE_FIELDS = 'id,seriesMasterId,type,start,end,subject,responseStatus,isCancelled,lastModifiedDateTime,sensitivity,showAs';
 const VIEW_PAGE_SIZE = '100';
 
 const occurrencesOf = (raw: unknown): ReadonlyArray<Occurrence> =>

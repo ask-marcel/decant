@@ -51,6 +51,8 @@ const occurrence = (over: Partial<Occurrence> = {}): Occurrence => ({
   response: 'accepted',
   cancelled: false,
   lastModified: '2026-09-01T10:00:00Z',
+  sensitivity: 'normal',
+  showAs: 'busy',
   ...over,
 });
 
@@ -130,7 +132,16 @@ describe('the agenda of the calendar', () => {
     const { reader } = await sync(files, {
       changed: [event(), single],
       occurrences: [
-        occurrence({ id: 'a', seriesMasterId: undefined, subject: 'Offsite planning', start: '2026-09-15T07:00:00Z', end: '2026-09-15T08:00:00Z', response: 'organizer' }),
+        occurrence({
+          id: 'a',
+          seriesMasterId: undefined,
+          subject: 'Offsite planning',
+          start: '2026-09-15T07:00:00Z',
+          end: '2026-09-15T08:00:00Z',
+          response: 'organizer',
+          sensitivity: 'private',
+          showAs: 'free',
+        }),
         occurrence(),
       ],
     });
@@ -146,6 +157,8 @@ describe('the agenda of the calendar', () => {
         my_response: 'accepted',
         cancelled: false,
         note: SERIES_NOTE,
+        sensitivity: 'normal',
+        show_as: 'busy',
       },
       {
         event_id: 'a',
@@ -156,6 +169,8 @@ describe('the agenda of the calendar', () => {
         my_response: 'organizer',
         cancelled: false,
         note: 'Calendar/2026-09-15/Offsite planning.md',
+        sensitivity: 'private',
+        show_as: 'free',
       },
     ]);
   });
@@ -207,6 +222,31 @@ describe('the agenda of the calendar', () => {
     await sync(files, { changed: [{ ...single, ...moved }], occurrences: [{ ...before, ...moved }], record: seen.record });
 
     expect(seen.rows.map((row) => [row.key, row.kind, row.what])).toEqual([['a', 'updated', ['time']]]);
+  });
+
+  it('an agenda written before sensitivity and show_as gets both at the next run, and gives no row', async () => {
+    const older = {
+      event_id: 'occ-14',
+      series_id: 's',
+      start: '2026-09-14T09:00:00Z',
+      end: '2026-09-14T10:00:00Z',
+      subject: 'Weekly sync',
+      my_response: 'accepted',
+      cancelled: false,
+      note: null,
+    };
+    const files = createFilesFake({
+      texts: {
+        [AGENDA]: `${JSON.stringify(older)}
+`,
+      },
+    });
+    const seen = recorder(files);
+
+    await sync(files, { occurrences: [occurrence()], record: seen.record });
+
+    expect(lines(files.written.get(AGENDA))).toEqual([{ ...older, sensitivity: 'normal', show_as: 'busy' }]);
+    expect(seen.rows).toStrictEqual([]);
   });
 
   it('the first agenda gives no row', async () => {
