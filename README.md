@@ -379,29 +379,54 @@ each sync would get back what the prune deletes. An example is `--since-days 14`
 also stops the run. A kept first day is not refused.
 
 **The rule.** A prune deletes a full unit or nothing of it. A unit is one note with its own files: a
-mail thread with its `_attachments/` and `_linked/` files, an event, a task, a day folder of
-`_archive/`, or an item of `Picked/`. A live unit stays. For a unit that is not live, the age counts
+mail thread with its `_attachments/` and `_linked/` files, a thread of a group inbox, a post of a
+channel, a day of a chat, a OneNote page, an event, a task, a file of a library (a SharePoint site, a
+OneDrive or a Loop workspace) with its converted copies, a day folder of `_archive/`, or an item of
+`Picked/`. A live unit stays. For a unit that is not live, the age counts
 from the last moment that it was live, never from its start. When decant cannot tell, the unit stays.
 
 | Unit | Live while | Age counts from |
 |---|---|---|
-| Mail thread | A mail has an open follow-up flag, a mail is an unsent draft, or a mail is in a keep folder | The last mail of the thread |
+| Mail thread | A mail has an open follow-up flag, a mail is an unsent draft that is not in Deleted Items or in Junk Email, or a mail is in a keep folder | The last mail of the thread |
+| Thread of a group inbox | (never) | The last post of the thread |
+| Post of a channel | (never) | The last activity of the post: a reply or an edit |
+| Day of a chat | (never) | The day of the note |
+| OneNote page | (never) | Its last edit |
+| File of a library | A unit that stays links to it: a mail thread, a thread of a group inbox or a day of a chat | Its last change |
 | Single event, exception of a series | Its end is not before the limit day | Its end |
 | Recurring series | The rule has no end, or its last day is not before the limit day | The day after the last day of the rule |
 | To Do task, Planner task | It is not completed, or it repeats | The day that it was completed |
 | `_archive/<day>/` | (never) | The day of the folder |
-| `Picked/` item | (never) | The time that `decant get` wrote its files |
+| `Picked/` item, also in `Picked/Local/` | (never) | The time that `decant get` wrote its files |
 | People, SharePoint lists | Always | Never pruned |
 
 A unit of the keep list stays. These units also stay, because decant cannot tell their age:
 
 - A thread written before decant kept the flags of its mails. It stays until a new mail comes.
 - A series whose rule ends after a number of occurrences.
+- A thread of a group inbox, a OneNote page or a file of a library that a sync must try again, and a
+  file of a library that is in the queue of its sync.
+- Each file of a library, when the state of the mailbox, of a group inbox or of the chats is there
+  and decant cannot read it (`links not known`).
 - An event or a task that no sync wrote since this version. Each sync of To Do and Planner keeps
   the day of completion of each task. The calendar keeps the end of an event when it writes the event.
 
+A draft in Deleted Items or in Junk Email does not keep its thread. The mailbox sync gets the ids of
+these two folders from Microsoft 365 one time, by names that are the same in each language, and keeps
+them in its state. Until the sync knows an id, each draft keeps its thread. An open flag keeps its
+thread in each folder.
+
+No state keeps a link to a OneNote page or to a post of a channel. Thus a prune deletes them by their
+last edit and the keep list only. To keep each page, use `--prune-skip notebook`.
+
+A file of a library stays while a unit that stays links to it. The dry run gives the reason
+`linked from <note>`. A unit that the same prune deletes does not keep a file, in a dry run too. The
+units of a kind that `--prune-skip` leaves out all stay, so each of their links keeps its file.
+
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
-`Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty. In
+`Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
+decant writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
+units that stay. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
 shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
@@ -411,13 +436,15 @@ The next calendar sync writes the note of a series again when one of its excepti
 prune` writes its own `kb/_runs/<stamp>/changes.jsonl` and prints the `changes:` line. A sync that
 prunes writes the rows after its own rows, in the same file.
 
-**No return with no cause.** Each state of the mailbox, the calendar, To Do and Planner keeps the
-limit day of its last prune (`"prunedBefore"`). When decant reads a source whole (a refused cursor, a
-lost cursor file, the 4,000-mail rule, To Do and Planner at each run), it does not write again a unit
-that the state does not hold and that a prune would delete now. A unit with a cause comes back in
-full, with an `added` row: a new reply in the thread, an open flag, a later end, a task opened again.
-A run that reaches further back than the cursors, with a day that you give by hand, removes the mark
-of the mailbox and the calendar, and gets the old units again.
+**No return with no cause.** Each state that a prune changes keeps the limit day of its last prune
+(`"prunedBefore"`). When decant reads a source whole (a refused cursor, a lost cursor file, the
+4,000-mail rule, To Do, Planner and OneNote at each run), it does not write again a unit that the
+state does not hold and that a prune would delete now. A unit with a cause comes back in full, with an
+`added` row: a new reply in the thread, a new post, an open flag, a later end, a task opened again, an
+edit of a page or of a file. A day of a chat comes back only with an earlier day that you give by
+hand. A run that reaches further back than the cursors, with a day that you give by hand, removes the
+mark of the mailbox, the calendar, a group inbox, a team, the chats or a site, and gets the old units
+again. For a site, one library that reaches further back removes the mark of each library of the site.
 
 **A prune that stops.** The prune writes the rows first, then the state, then it deletes the files.
 The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
